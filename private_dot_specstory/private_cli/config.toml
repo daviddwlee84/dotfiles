@@ -74,7 +74,7 @@ claude_cmd = "claude --dangerously-skip-permissions"
 codex_cmd = 'codex -c model_reasoning_effort="high" --ask-for-approval never --sandbox danger-full-access -c model_reasoning_summary="detailed" -c model_supports_reasoning_summaries=true'
 
 # Cursor CLI command
-cursor_cmd = "cursor-agent --yolo"
+cursor_cmd = "cursor-agent --force"
 
 # Droid CLI command
 droid_cmd = "droid --yolo"
