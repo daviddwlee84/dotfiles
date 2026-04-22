@@ -1,14 +1,16 @@
 # Clash / mihomo config channel for television (tv).
 # Fuzzy-search proxies, proxy-groups, rules and runtime controller info from a
-# local Clash or mihomo config YAML, with latency tests (API or direct TCP)
-# and Alt-key actions that talk to the live external-controller HTTP API
-# (default 127.0.0.1:9090).
+# local Clash or mihomo config YAML. `tv clash` is the YAML-backed picker: it
+# prefers the active Clash profile from ~/.config/clash/profiles/list.yml when
+# present, then falls back to legacy config.{yaml,yml} paths. Controller-backed
+# browsing lives in the separate `tv clash-api` channel.
 #
 # Usage:
 #   tv clash
 #
 # Config discovery (first match wins):
 #   $CLASH_CONFIG                                 (explicit override)
+#   ~/.config/clash/profiles/list.yml -> active profiles/<time>.yml
 #   ~/.config/clash/config.{yaml,yml}
 #   ~/.config/mihomo/config.{yaml,yml}
 #   ~/Library/Application Support/clash/config.{yaml,yml}
@@ -26,6 +28,8 @@
 #   3. Rules                one row per rules[] entry (indexed #NNNN)
 #   4. Summary              top-level scalars (port, mode, external-controller)
 #   5. API                  live controller health + traffic / connection stats
+#                         (still uses the runtime controller, not the profile's
+#                         stale external-controller field)
 #
 # Preview cycling (Ctrl+F):
 #   1. Main      selected entry's YAML block (bat -l yaml when available)
@@ -148,7 +152,7 @@ if ! command -v fzf >/dev/null 2>&1; then
   sleep 1
   exit 0
 fi
-{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-parse.py" controller 2>/dev/null)
+{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-source.sh" controller 2>/dev/null)
 if [ -z "${host:-}" ]; then
   echo 'external-controller not set in Clash config'
   sleep 1
@@ -191,7 +195,7 @@ mode = "execute"
 [actions.close_connections]
 description = "Close all active connections (DELETE /connections)"
 command = """
-{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-parse.py" controller 2>/dev/null)
+{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-source.sh" controller 2>/dev/null)
 if [ -z "${host:-}" ]; then
   echo 'external-controller not set'
   sleep 1
@@ -214,7 +218,7 @@ mode = "execute"
 [actions.reload_config]
 description = "Reload Clash config (PUT /configs?force=true)"
 command = """
-{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-parse.py" controller 2>/dev/null)
+{ read -r host; read -r secret; } < <("$HOME/.config/television/clash-source.sh" controller 2>/dev/null)
 if [ -z "${host:-}" ]; then
   echo 'external-controller not set'
   sleep 1
@@ -246,7 +250,7 @@ mode = "execute"
 [actions.open_dashboard]
 description = "Open Clash dashboard in the browser"
 command = """
-{ read -r host; read -r _secret; } < <("$HOME/.config/television/clash-parse.py" controller 2>/dev/null)
+{ read -r host; read -r _secret; } < <("$HOME/.config/television/clash-source.sh" controller 2>/dev/null)
 if [ -n "${host:-}" ]; then
   url="http://$host/ui"
 else
