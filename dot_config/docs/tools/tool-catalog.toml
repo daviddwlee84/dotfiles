@@ -709,6 +709,17 @@ upgrade = "just upgrade-personal"
 role_md = "`personal_tools` — Local/SSH TUI catalog and retained-session workspace."
 
 [[tool]]
+id = "lazylongarm"
+category = "Sessions & Multiplexing"
+desc = "Longarm fleet console: hub setup, SSH workers and jobs (in-house)"
+role = "personal_tools"
+docs = "docs/tools/personal-tools.md"
+mac = "brew (`daviddwlee84/tap`)"
+linux = "Verified GitHub release"
+upgrade = "just upgrade-personal"
+role_md = "`personal_tools` — Longarm fleet console: hub setup, SSH workers and jobs."
+
+[[tool]]
 id = "python-dotenv"
 label = "**dotenv** (python-dotenv[cli])"
 bins = ["dotenv"]

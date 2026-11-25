@@ -26,7 +26,7 @@ class SelectionTests(unittest.TestCase):
                 with self.subTest(system=system, extra=extra):
                     self.assertEqual(m.selection(tools, "disabled", system, extra), [])
                     enabled = m.selection(tools, "enabled", system, extra)
-                    self.assertEqual(len(enabled), 13)
+                    self.assertEqual(len(enabled), 14)
                     self.assertEqual({t["method"] for t in enabled}, {"brew" if system == "Darwin" else "release"})
                     legacy = m.selection(tools, "legacy", system, extra)
                     expected = {"dev-cli", "translate"} if system == "Darwin" else set()

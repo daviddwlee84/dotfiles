@@ -44,7 +44,7 @@ If you want to know:
 | **chezmoi externals** | git checkouts on weekly refresh: oh-my-zsh + plugins, oh-my-bash, ble.sh, TPM, fzf (Linux), pi-agents, toolkami.rb | `.chezmoiexternal.toml.tmpl` | `externals` (`chezmoi apply --refresh-externals`) |
 | **apt** / **yum** | Distro packages (build deps, ffmpeg, audit, fontconfig, libnotify-bin, system git/zsh/bash, Steam launcher/runtime, …) | scattered `ansible.builtin.apt:` / `ansible.builtin.yum:` in roles | **none** (relies on `apt upgrade` outside this repo) |
 | **flatpak** | Discord (default channel on Linux) | `gui_apps_linux/tasks/main.yml` | `flatpak` (`flatpak update -y`) |
-| **personal tools** | Thirteen CLIs: macOS Homebrew / Linux verified release binaries | `personal_tools/files/tools.json` | `personal` (`just upgrade-personal`) |
+| **personal tools** | Fourteen CLIs: macOS Homebrew / Linux verified release binaries | `personal_tools/files/tools.json` | `personal` (`just upgrade-personal`) |
 
 ---
 
@@ -652,7 +652,7 @@ preserves its `creates:` install-only guard. `just upgrade-go` explicitly runs
 
 ### Personal tools (Homebrew / verified releases / Go source)
 
-`installPersonalTools` selects thirteen CLIs with binary packages. The single registry is
+`installPersonalTools` selects fourteen CLIs with binary packages. The single registry is
 `dot_ansible/roles/personal_tools/files/tools.json`; the `personal_tools` role and
 `just upgrade-personal` share its selection and owner-aware installer.
 
@@ -673,6 +673,7 @@ The six new members are `lazyansible`, `lazycrontab`, `lazyfind`, `lazypkg`,
 formulas use the same paths and validation as the original suite. No new SDK,
 first-use download or backend installation is added. Runtime prerequisites and
 per-tool baseline versions are documented in the personal-tools guide.
+`lazylongarm` (Longarm fleet console) joined later through the same channels.
 
 See [Personal tools](../tools/personal-tools.md) for migration, ownership receipts,
 source-to-Brew backups, explicit upgrade, and platform limits. Register completion
@@ -1200,6 +1201,7 @@ list.
 | **lazycrontab** | brew (`daviddwlee84/tap`) | Verified GitHub release; legacy Go preserved | `personal_tools` — Local/SSH cron inspection, schedules and reviewed edits. |
 | **lazyfind** | brew (`daviddwlee84/tap`) | Verified GitHub release; legacy Go preserved | `personal_tools` — Local/SSH file and text search with result actions. |
 | **lazygit** | brew → official release fallback (minimum 0.64.0) | stale PPA purge → brew detection → official system/user release (minimum 0.64.0) | lazyvim_deps |
+| **lazylongarm** | brew (`daviddwlee84/tap`) | Verified GitHub release | `personal_tools` — Longarm fleet console: hub setup, SSH workers and jobs. |
 | **lazymermaid** | brew (`daviddwlee84/tap`) | Verified GitHub release; legacy Go preserved | `personal_tools` — Mermaid repository workbench with optional Neovim and renderers. |
 | **lazymlflow** | brew (`daviddwlee84/tap`) | Verified GitHub release; legacy Go preserved | `personal_tools` — MLflow experiments, runs and artifact inspection. |
 | **lazypkg** | brew (`daviddwlee84/tap`) | Verified GitHub release; legacy Go preserved | `personal_tools` — Software inventory and reviewed package-manager operations. |

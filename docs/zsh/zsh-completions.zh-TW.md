@@ -65,6 +65,7 @@ compinit runs once (inside oh-my-zsh.sh)
 | `lazypkg` | `lazypkg completion zsh` |
 | `lazymermaid` | `lazymermaid completion zsh` |
 | `lazyset` | `lazyset completion zsh` |
+| `lazylongarm` | `lazylongarm completion zsh` |
 | `bw` | `bw completion --shell zsh` |
 
 個人工具由 `personal_tools` 安裝；macOS 使用 personal tap、Linux 使用驗證過的 release binaries。Completion 同樣由每次 apply 的

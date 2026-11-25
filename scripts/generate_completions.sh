@@ -212,6 +212,7 @@ regen lazyfind "completion zsh" "completion bash"
 regen lazypkg "completion zsh" "completion bash"
 regen lazymermaid "completion zsh" "completion bash"
 regen lazyset "completion zsh" "completion bash"
+regen lazylongarm "completion zsh" "completion bash"
 regen exp "completion zsh" "completion bash"
 
 if [ "$n_matched" -eq 0 ]; then

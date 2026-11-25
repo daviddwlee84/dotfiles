@@ -97,6 +97,7 @@ Most modern CLI tools can output their own completion script. **Auto-generated f
 | `lazypkg` | `lazypkg completion zsh` |
 | `lazymermaid` | `lazymermaid completion zsh` |
 | `lazyset` | `lazyset completion zsh` |
+| `lazylongarm` | `lazylongarm completion zsh` |
 | `exp` | `exp completion zsh` |
 | `bw` | `bw completion --shell zsh` |
 

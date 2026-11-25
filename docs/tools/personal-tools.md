@@ -1,6 +1,6 @@
 # Personal CLI suite
 
-One `installPersonalTools` checkbox manages thirteen independent tools with binary packages:
+One `installPersonalTools` checkbox manages fourteen independent tools with binary packages:
 
 | Repository | Command | Purpose |
 | --- | --- | --- |
@@ -17,10 +17,11 @@ One `installPersonalTools` checkbox manages thirteen independent tools with bina
 | lazypkg | `lazypkg` | Software inventory, PATH diagnostics and reviewed package operations. |
 | lazymermaid | `lazymermaid` | Repository Mermaid workbench with optional Neovim and local renderers. |
 | lazyset | `lazyset` | Local/SSH TUI catalog and retained terminal sessions. |
+| lazylongarm | `lazylongarm` | Longarm fleet console: hub setup, SSH workers, dashboard and jobs. |
 
 Full bundles (`personal-mac`, `work-mac`, `server-linux`) enable the suite. The
 `cloud-vm`, `minimal`, and Docker test defaults disable it. These are CLI installs:
-no Mihomo core, MLflow server, Pueue daemon, cron jobs, mpm backend, credentials, or agent skills are
+no Mihomo core, MLflow server, Pueue daemon, cron jobs, mpm backend, Longarm hub/workers, credentials, or agent skills are
 provisioned implicitly. Existing dotfiles-owned commands such as `fleet` and
 `mlf` retain their current distribution.
 
@@ -87,6 +88,7 @@ chezmoi installation. New-install pins:
 | [lazypkg](https://github.com/daviddwlee84/lazypkg/releases/tag/v0.1.4) | `v0.1.4` | mpm 8.0.1 and relevant native managers; use lazypkg's reviewed Setup if needed. |
 | [lazymermaid](https://github.com/daviddwlee84/lazymermaid/releases/tag/v0.1.1) | `v0.1.1` | Explorer/handbook work alone; Neovim, termaid and Node/Mermaid runtime are optional capabilities. |
 | [lazyset](https://github.com/daviddwlee84/lazyset/releases/tag/v0.1.2) | `v0.1.2` | Independently installed child TUIs; system OpenSSH for remote hosts. |
+| [lazylongarm](https://github.com/daviddwlee84/lazylongarm/releases/tag/v0.4.3) | `v0.4.3` | Local `sh` and OpenSSH; macOS/Linux only. Hub setup and worker enrollment are explicit lazylongarm actions; apply provisions no hub, workers or credentials. |
 
 lazyansible is the personal fork, not the upstream kocierik package. A same-name
 executable from the upstream fork is preserved as unmanaged; resolve its owner
@@ -157,6 +159,6 @@ just docs-build
 ```
 
 The `Personal tools` GitHub workflow runs the fixtures on changes. Its optional
-`live_install` dispatch installs all thirteen binary packages through the real Ansible role on disposable Linux/macOS runners, verifies receipts and both shell
+`live_install` dispatch installs all fourteen binary packages through the real Ansible role on disposable Linux/macOS runners, verifies receipts and both shell
 completions, then checks that a second apply changes nothing. This acceptance
 script refuses to run on a workstation or a self-hosted runner.

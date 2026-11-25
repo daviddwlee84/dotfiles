@@ -143,6 +143,17 @@
       "legacy_pin": null,
       "archive": "{repo}_{version}_{os}_{arch}.tar.gz",
       "checksums": "checksums.txt"
+    },
+    {
+      "id": "lazylongarm",
+      "binary": "lazylongarm",
+      "repo": "daviddwlee84/lazylongarm",
+      "pin": "v0.4.3",
+      "formula": "daviddwlee84/tap/lazylongarm",
+      "source": "github.com/daviddwlee84/lazylongarm/cmd/lazylongarm",
+      "legacy_pin": null,
+      "archive": "{repo}_{version}_{os}_{arch}.tar.gz",
+      "checksums": "checksums.txt"
     }
   ]
 }

@@ -2,11 +2,11 @@
 
 `installPersonalTools` 是一個總開關，管理 `dev`、`translate`、`exp`、
 `lazychezmoi`、`lazyclash`、`lazymlflow`、`lazypueue`，以及新增的
-`lazyansible`、`lazycrontab`、`lazyfind`、`lazypkg`、`lazymermaid`、`lazyset`，共十三個獨立 CLI。
+`lazyansible`、`lazycrontab`、`lazyfind`、`lazypkg`、`lazymermaid`、`lazyset`、`lazylongarm`，共十四個獨立 CLI。
 完整配置 `personal-mac`／`work-mac`／`server-linux` 預設開啟；
 `cloud-vm`／`minimal` 與 Docker 測試配置預設關閉。
 
-這裡只安裝 CLI，不安裝 Mihomo core、MLflow server、Pueue daemon、cron jobs、mpm backend、credentials
+這裡只安裝 CLI，不安裝 Mihomo core、MLflow server、Pueue daemon、cron jobs、mpm backend、Longarm hub／worker、credentials
 或 agent skill。Dotfiles 內建的 `fleet`、`mlf` 等腳本維持原本管理方式。
 
 ## 啟用與舊機遷移
@@ -28,7 +28,7 @@ completion、picker、背景服務檢查只使用已安裝的程式。
 
 明確啟用後，macOS 使用[既有 personal tap](https://github.com/daviddwlee84/homebrew-tap)
 的 formula；Linux amd64／arm64 下載固定版本、驗證 checksum 的 GitHub release，
-放在 `~/.local/bin`。這十三件 binary 安裝不需要 Go 或 sudo，也不連帶打開 Rust／Bun／Ruby。
+放在 `~/.local/bin`。這十四件 binary 安裝不需要 Go 或 sudo，也不連帶打開 Rust／Bun／Ruby。
 未支援的 OS／CPU 會明確報錯，不默默編譯或安裝 SDK。
 
 單一 registry 是 `dot_ansible/roles/personal_tools/files/tools.json`，記錄 package、
@@ -60,6 +60,7 @@ binary 可用，再將舊副本保存到 receipt 目錄的 `backups/`。未知 l
 | [lazypkg](https://github.com/daviddwlee84/lazypkg/releases/tag/v0.1.4) | `v0.1.4` | mpm 8.0.1 與原生 manager；缺少時另走 lazypkg 的 Setup review。 |
 | [lazymermaid](https://github.com/daviddwlee84/lazymermaid/releases/tag/v0.1.1) | `v0.1.1` | Explorer／handbook 可獨立使用；Neovim、termaid、Node／Mermaid runtime 依需求另裝。 |
 | [lazyset](https://github.com/daviddwlee84/lazyset/releases/tag/v0.1.2) | `v0.1.2` | 子 TUI 需各自安裝；遠端主機使用系統 OpenSSH。 |
+| [lazylongarm](https://github.com/daviddwlee84/lazylongarm/releases/tag/v0.4.3) | `v0.4.3` | 本機 `sh` 與 OpenSSH；僅 macOS／Linux。hub 安裝與 worker 加入由 lazylongarm 明確操作，apply 不建立 hub、worker 或 credentials。 |
 
 lazyansible 是個人 fork，不是 kocierik upstream 套件。同名 upstream 程式會
 保留並回報 unmanaged，切換前先處理其 owner。所有 backends、套件操作與 host
@@ -116,7 +117,7 @@ just docs-build
 
 `Personal tools` GitHub workflow 會在相關程式變更時執行 fixtures。手動 dispatch
 的 `live_install` 選項會在拋棄式 Linux/macOS runner 透過真實 Ansible role
-安裝十三件 binary 套件，驗證 receipt 與兩種 shell completion，再確認第二次 apply
+安裝十四件 binary 套件，驗證 receipt 與兩種 shell completion，再確認第二次 apply
 沒有變更。這個驗收腳本拒絕在工作站或 self-hosted runner 執行。
 
 Fixtures 驗證選擇與舊機遷移、owner、失敗保留、原子替換／回復及 Ansible check
