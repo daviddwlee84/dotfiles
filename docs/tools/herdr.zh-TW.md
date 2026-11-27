@@ -361,6 +361,7 @@ Preflight 或 backup 失敗會保持 target 不變且不開 editor。Reload 失�
 
 - **關 client/終端 ≠ 丟失 session。** herdr 跑一個持久化的 **server**（具名 session `default`，socket `~/.config/herdr/herdr.sock`）。關終端視窗只是 detach——workspace/tab/pane 及其執行中的行程都還活著。用裸 `herdr`（或 `herdr session attach default`）重新 attach；`herdr session list` 會顯示它 `running`。這就是 tmux 的 detach/reattach，內建。
 - **完整 server 重啟 / 重開機 / crash。** 設定裡的 `[session]` 有 `resume_agents_on_restore = true`——在 server 重啟後把支援的 AI-agent pane 恢復到它們*原生的對話 session*（需要官方 `herdr integration install <agent>` hook）——外加一個選項可跨重啟保存最近的 pane 畫面歷史。這原生涵蓋了 tmux-resurrect/continuum 的情境，受那些 key + 整合 gate。
+- **macOS：只從 GUI 終端重啟 server。** 從 SSH 或背景 job / agent shell 啟動的 server 跑在非 GUI 的 security session，所有 pane 都會繼承、看不到 login keychain，Claude Code 因此顯示 `Not logged in · run /login`（`gh`/git credential 也可能失效）。`dot_config/shell/24_herdr_keychain.sh` 會在這種 pane 開 shell 時警告；手動檢查用 `herdr-keychain-check`。修法：在 Herdr.app/Ghostty 執行 `herdr server stop` 再 `herdr`。見 [`pitfalls/herdr-server-non-gui-session-loses-login-keychain.md`](https://github.com/daviddwlee84/dotfiles/blob/main/pitfalls/herdr-server-non-gui-session-loses-login-keychain.md)。
 
 ## 遠端 session (`herdr --remote`)
 
