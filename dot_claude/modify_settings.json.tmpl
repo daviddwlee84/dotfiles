@@ -80,10 +80,12 @@ overlay=$(cat <<'JSON'
       { "matcher": "", "hooks": [ { "type": "command", "command": {{ $retireObserveCmd | quote }}, "timeout": 5 } ] }{{ if $peon }},
       { "matcher": "", "hooks": [ { "type": "command", "command": {{ $peonCmd | quote }}, "timeout": 10, "async": true } ] }{{ end }}
     ],
-{{- if $peon }}
+{{- $hcResumeCmd := "[ -x \"$HOME/.claude/hooks/hc-claude-resume.sh\" ] && \"$HOME/.claude/hooks/hc-claude-resume.sh\" || true" }}
     "SessionStart": [
-      { "matcher": "", "hooks": [ { "type": "command", "command": {{ $peonCmd | quote }}, "timeout": 10 } ] }
+      { "matcher": "", "hooks": [ { "type": "command", "command": {{ $hcResumeCmd | quote }}, "timeout": 5 } ] }{{ if $peon }},
+      { "matcher": "", "hooks": [ { "type": "command", "command": {{ $peonCmd | quote }}, "timeout": 10 } ] }{{ end }}
     ],
+{{- if $peon }}
     "SubagentStart": [
       { "matcher": "", "hooks": [ { "type": "command", "command": {{ $peonCmd | quote }}, "timeout": 10, "async": true } ] }
     ],

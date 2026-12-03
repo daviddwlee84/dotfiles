@@ -732,6 +732,32 @@ whatever is at `/Applications/Herdr.app` now, the official app. See
   `brew install --cask --adopt herdr-app`. Usage telemetry is on by default. Turn it off in
   Settings → Privacy. Mods are trusted code, not sandboxed.
 
+### Claude Code resume in Herdr App terminals (`hc-claude-resume.sh`)
+
+After a reboot, a crash or a core stop, a kept `hc` terminal comes back in its
+folder. It restarts its program only if that program reported a resume command
+over **OSC 7577** (hc 0.1.23+; pi does). Claude Code does not report one, and
+herdr's own Claude integration (`herdr-agent-state.sh`) reports to the herdr
+TUI socket only (it exits early without `HERDR_ENV`). So without help, Herdr App
+tabs come back as bare shells and the session ID is never recorded anywhere.
+
+`dot_claude/hooks/executable_hc-claude-resume.sh` closes that gap. It is a
+`SessionStart` hook, registered unconditionally in
+`dot_claude/modify_settings.json.tmpl`, that:
+
+- exits at once outside hc (no `OSC7577_TOKEN`) and for subagents;
+- finds the long-lived Claude process (the resume *owner*; hc drops the record
+  when the owner exits normally, so quitting Claude still leaves a shell);
+- writes `ESC]7577;pid=…:time=…:argv=<b64 claude,--resume,<id>>:cwd=<b64>:mac=<sha256(body:token)>ESC\`
+  to `/dev/tty` (format from herdr-core's `tests/resume.rs` and
+  `src/resume/protocol.rs`, not documented elsewhere);
+- labels the terminal `claude.session=<id>` (best effort), so `hc get <t>`
+  shows the mapping even when automatic resume cannot run.
+
+Check a live terminal with
+`jq '.terminals[] | {address, labels, words: .resume.words}' ~/.local/state/herdr-core/default/terminals.json`:
+each Claude tab should list `argv: ["claude","--resume","<id>"]`.
+
 ### Herdr App config (`~/.config/herdr-app`)
 
 Only user-owned files are managed, and only on hosts that get the app:

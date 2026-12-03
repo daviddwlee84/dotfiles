@@ -686,6 +686,29 @@ TUI 照常使用，Herdr 2 並行安裝。以下皆為**僅補裝**：apply 只�
   `brew install --cask --adopt herdr-app`。使用遙測預設開啟，可在 Settings → Privacy 關閉。
   Mods 是受信任的程式碼，沒有 sandbox。
 
+### Herdr App 終端內的 Claude Code resume（`hc-claude-resume.sh`）
+
+重開機、當機或 core 停止後，設為 keep 的 `hc` 終端會在原資料夾重開；只有當程式曾透過
+**OSC 7577** 回報 resume 指令時（hc 0.1.23 起；pi 有支援），才會重新啟動該程式。Claude Code
+不會回報，而 herdr 自己的 Claude integration（`herdr-agent-state.sh`）只回報給 herdr TUI
+的 socket（沒有 `HERDR_ENV` 就直接結束）。因此預設情況下 Herdr App 的 tab 只會回來一個空 shell，
+session ID 也從未被記錄。
+
+`dot_claude/hooks/executable_hc-claude-resume.sh` 補上這個缺口。它是無條件註冊在
+`dot_claude/modify_settings.json.tmpl` 的 `SessionStart` hook：
+
+- 不在 hc 內（沒有 `OSC7577_TOKEN`）或是 subagent 時立即結束；
+- 找出長駐的 Claude 程序作為 resume 的 *owner*（owner 正常結束時 hc 會丟掉紀錄，
+  所以主動退出 Claude 仍只會留下 shell）；
+- 把 `ESC]7577;pid=…:time=…:argv=<b64 claude,--resume,<id>>:cwd=<b64>:mac=<sha256(body:token)>ESC\`
+  寫到 `/dev/tty`（格式取自 herdr-core 的 `tests/resume.rs` 與 `src/resume/protocol.rs`，
+  其他地方沒有文件）；
+- 盡力為終端加上 `claude.session=<id>` label，即使無法自動 resume，`hc get <t>` 也看得到對應。
+
+檢查方式：
+`jq '.terminals[] | {address, labels, words: .resume.words}' ~/.local/state/herdr-core/default/terminals.json`，
+每個 Claude tab 都應該列出 `argv: ["claude","--resume","<id>"]`。
+
 ### Herdr App 設定（`~/.config/herdr-app`）
 
 只管理使用者擁有的檔案，且只在會安裝 App 的主機上：
