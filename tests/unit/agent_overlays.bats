@@ -664,8 +664,9 @@ mixed = [1, { a = 2 }]
   run bash -c "printf '%s' \"\$1\" | sh '$(_claude_overlay peon)'" _ "$live"
   [ "$status" -eq 0 ]
 
-  # herdr survived, peon appended alongside it.
-  echo "$output" | jq -e '.hooks.SessionStart | length == 2' >/dev/null
+  # herdr survived; our hc resume hook and peon are appended alongside it.
+  echo "$output" | jq -e '.hooks.SessionStart | length == 3' >/dev/null
+  echo "$output" | jq -e '.hooks.SessionStart | map(.hooks[0].command) | any(. | test("\\[ -x .*hc-claude-resume\\.sh.* \\] &&.*\\|\\| true"))' >/dev/null
   echo "$output" | jq -e '.hooks.SessionStart | map(.hooks[0].command) | any(. | test("herdr-agent-state"))' >/dev/null
   echo "$output" | jq -e '.hooks.SessionStart | map(.hooks[0].command) | any(. | test("peon\\.sh"))' >/dev/null
   # The guard is mandatory: the hook must no-op on a box without peon-ping
