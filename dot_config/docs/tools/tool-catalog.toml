@@ -1682,7 +1682,7 @@ id = "pi"
 category = "AI / Coding Agents"
 desc = "Pi coding agent"
 role = "coding_agents"
-mac = "`mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent`"
+mac = "official managed installer `https://pi.dev/install.sh` → `~/.pi/agent/install` (lockfile-pinned), linked as `~/.local/bin/pi`"
 linux = "same"
 
 [[tool]]
