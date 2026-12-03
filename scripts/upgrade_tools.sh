@@ -1006,9 +1006,10 @@ cat_agents() {
     ran_any=1
   fi
 
-  # Pi — prefer the CLI's own updater, then reinstall through the same stable
-  # ~/.local npm prefix used by the ansible role. A plain `npm -g update`
-  # follows npm's active (often mise-versioned) prefix and would miss it.
+  # Pi — prefer the CLI's own updater (managed installs update their
+  # lockfile-pinned release in ~/.pi/agent/install), then fall back to
+  # re-running the official managed installer through the same helper the
+  # ansible role uses. It also migrates a legacy npm install.
   if [[ -x "$HOME/.local/bin/pi" ]]; then
     info "Upgrading Pi (trying self-update first)"
     local pi_cmd="$HOME/.local/bin/pi"
@@ -1016,23 +1017,17 @@ cat_agents() {
     if [[ -n "$_timeout_bin" ]]; then
       pi_update="$_timeout_bin 180 $pi_cmd update --self"
     fi
-    if ! _run_sh "$pi_update"; then
-      warn "Pi self-update failed/timed out — falling back to npm in ~/.local"
-      local pi_npm=""
-      if [[ -x "$HOME/.local/bin/mise" ]]; then
-        pi_npm="$HOME/.local/bin/mise exec -- npm"
-      elif command -v mise >/dev/null 2>&1; then
-        pi_npm="mise exec -- npm"
-      elif command -v npm >/dev/null 2>&1; then
-        pi_npm="npm"
-      fi
-      if [[ -z "$pi_npm" ]]; then
-        error "Pi fallback requires npm (preferably through mise)"
-        any_fail=1
-      else
-        _run_sh "$pi_npm install -g --ignore-scripts --prefix \"$HOME/.local\" @earendil-works/pi-coding-agent" \
-          || any_fail=1
-      fi
+    local pi_helper="$_REPO_ROOT/dot_ansible/roles/coding_agents/files/pi_omp_package_cleanup.sh"
+    if [[ ! -f "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/install/managed-install.json" ]]; then
+      info "Pi is not a managed install yet — migrating via the official installer"
+      _run bash "$pi_helper" pi-install \
+        && _run bash "$pi_helper" pi-cleanup \
+        || any_fail=1
+    elif ! _run_sh "$pi_update"; then
+      warn "Pi self-update failed/timed out — re-running the managed installer"
+      _run bash "$pi_helper" pi-reinstall \
+        && _run bash "$pi_helper" pi-cleanup \
+        || any_fail=1
     fi
     ran_any=1
   fi

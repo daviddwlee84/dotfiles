@@ -33,7 +33,7 @@ If you want to know:
 | **Ansible roles** | The majority — 26 roles spanning shells, devtools, agents, language toolchains, networking, security | `dot_ansible/roles/*/tasks/main.yml` | indirect (each role calls one of: brew / apt / mise / uv / npm / cargo / go / gem / dotnet / curl-installer / github-release) |
 | **mise** | Runtime versions: `node`, `bun`, `rust`, `go`, `dotnet`, `ruby` (oldEL: ruby only) | `dot_config/mise/config.toml.tmpl` | `mise` |
 | **uv** | Python CLI tools (~13 entries in `python_uv_tools` + 1 in `llm_tools` + `litellm`) | `dot_ansible/roles/python_uv_tools/defaults/main.yml`, `dot_ansible/roles/llm_tools/defaults/main.yml`, ad-hoc `uv tool install` in `coding_agents` (specify-cli) + `security_tools` (pre-commit) | `uv` (`uv tool upgrade --all`) |
-| **npm** (global) | JS CLIs (Pi, copilot-cli, codex, gemini-cli, openchamber, bitwarden, readability-cli, summarize on Linux) + `tldr` + `tree-sitter-cli` | `js_cli_tools/defaults/main.yml`, scattered `community.general.npm:` + `mise exec -- npm install -g` | `npm` (`npm -g update`); Pi's stable prefix is handled by `agents` |
+| **npm** (global) | JS CLIs (copilot-cli, codex, gemini-cli, openchamber, bitwarden, readability-cli, summarize on Linux) + `tldr` + `tree-sitter-cli` | `js_cli_tools/defaults/main.yml`, scattered `community.general.npm:` + `mise exec -- npm install -g` | `npm` (`npm -g update`) |
 | **Mason** (Neovim tools) | Editor-local language servers, linters, formatters; shared Prettier fallback | LazyVim defaults/extras + `dot_config/nvim/lua/exact_plugins/mason.lua` | Manual `:MasonUpdate`, then `:MasonInstall prettier`; not `upgrade-plugins` |
 | **cargo** | Rust crates: `recon`, `pueue` (Linux), `tree-sitter-cli` (fallback), `alacritty` (Linux build), `modelsdev` (Linux fallback) | `rust_cargo_tools/defaults/main.yml` (currently `[]`) + hard-coded in tasks | `cargo` (`cargo install-update -a`) |
 | **go** (`go install`) | Linux `gopls`; personal legacy source installs have their own owner | `go_tools/defaults/main.yml` | `go`; personal CLIs use `personal` |
@@ -359,7 +359,7 @@ ships via a different mechanism upstream, and the role mirrors that.
 | `terminal-notifier` / `libnotify-bin` | brew formula / apt (Debian) | apt (Debian only) | notifier helpers, lines 9–29 |
 | **Claude Code** | brew cask `claude-code` | `curl https://claude.ai/install.sh \| bash` → `~/.claude/local/bin/claude` | lines 33–71; arch skip for non-amd64/arm64 |
 | **OpenCode** | `curl https://opencode.ai/install \| bash -s -- --no-modify-path` → `~/.opencode/bin/opencode` | same | lines 73–107. Cross-platform unified install; `--no-modify-path` keeps installer from editing chezmoi-managed shell rc. See [`pitfalls/opencode-docker-opentui-glibc-loader-missing.md`](https://github.com/daviddwlee84/dotfiles/blob/main/pitfalls/opencode-docker-opentui-glibc-loader-missing.md) for the container-image variant |
-| **Pi** (`pi`) | `mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent` | same | Final role section. Requires Node ≥ 22.19; transactionally installs and verifies the stable canonical copy before removing exact deprecated/duplicate packages from another npm prefix |
+| **Pi** (`pi`) | official managed installer `https://pi.dev/install.sh` → `~/.pi/agent/install` (lockfile-pinned) + `~/.local/bin/pi` link | same | Final role section. Requires Node ≥ 22.19; runs the installer non-interactively with mise node/npm, verifies the managed link, then removes legacy `@earendil-works`/`@mariozechner` npm copies; a failed install restores the old command |
 | **Oh My Pi** (`omp`) | `curl https://omp.sh/install \| sh -s -- --binary` → `~/.local/bin/omp` | same | Final role section. Detects package copies read-only, then installs/verifies the binary before removing exact `@oh-my-pi/pi-coding-agent` npm/Bun globals; failed installs restore the old command, and unsupported hosts do not migrate |
 | **pia** | chezmoi external → `~/.local/share/pi-agents/bin/pia` | same | `installCodingAgents`-gated CLI + combo checkout; `08_pi_agents.sh` reasserts canonical Pi/OMP/pia precedence after mise/Bun, with runtime/session state outside the checkout |
 | **Cursor CLI** (`cursor-agent`) | `curl https://cursor.com/install \| bash` | same | lines 112–124; brew cask was abandoned due to code-signing |
@@ -579,12 +579,10 @@ Linux explicitly uses `mise exec -- npm` to avoid the Ubuntu apt npm
 (too old; system Node 12 fails `engine` checks for modern packages and
 `/usr/local/lib/node_modules` is root-owned, breaking `--global` for
 non-root users). See [`pitfalls/ansible-js-cli-tools-old-system-node.md`](https://github.com/daviddwlee84/dotfiles/blob/main/pitfalls/ansible-js-cli-tools-old-system-node.md).
-Pi deliberately prefers mise on both operating systems and adds
-`--prefix ~/.local`: its Node 22.19 requirement is shared with `pia`, and the
-stable prefix survives a mise Node-version replacement. The role installs and
-verifies that canonical copy first, then removes exact deprecated/duplicate Pi
-packages from another active npm prefix so a failed migration cannot destroy a
-working command.
+Pi is no longer a global npm package: it uses the official managed installer
+(see [pi-agents.md](../tools/pi-agents.md)). The role removes the old global
+`@earendil-works/pi-coding-agent` / `@mariozechner/pi-coding-agent` copies only
+after the managed install is verified.
 
 **Inventory**:
 
@@ -592,7 +590,6 @@ working command.
 |---|---|---|
 | `readability-cli` | `readable` | `js_cli_tools/defaults/main.yml` |
 | `@bitwarden/cli` | `bw` | `bitwarden/tasks/main.yml` |
-| `@earendil-works/pi-coding-agent` | `pi` | `coding_agents/tasks/main.yml` (`--ignore-scripts --prefix ~/.local`; removes deprecated `@mariozechner/pi-coding-agent`) |
 | `@githubnext/github-copilot-cli` | `github-copilot-cli` | `coding_agents/tasks/main.yml:134-168` |
 | `@openai/codex` | `codex` (Linux only — macOS uses brew cask) | `coding_agents/tasks/main.yml:172-236` |
 | `@google/gemini-cli` | `gemini` (Linux always; macOS fallback if brew formula fails) | `coding_agents/tasks/main.yml:240-300` |
@@ -602,8 +599,8 @@ working command.
 
 **Upgrade**: `just upgrade-npm` → `npm -g update` with `mise exec --`
 fallback.
-Pi uses a fixed `~/.local` prefix, so `just upgrade-agents` tries
-`pi update --self` and falls back to an npm reinstall with that same prefix.
+Pi is upgraded by `just upgrade-agents`: `pi update --self`, falling back to
+re-running the managed installer (legacy npm installs are migrated first).
 
 **Adding an npm tool**: append to `js_cli_tools/defaults/main.yml` (for
 general utilities); for an agent CLI, add the install task to
@@ -1243,7 +1240,7 @@ list.
 | **OrbStack** | brew cask | n/a | docker |
 | **pandoc** | brew | apt | devtools |
 | **peon-ping** (`peon`) | brew tap `PeonPing/tap` (needs `brew trust`, Homebrew 6 gate) | `install.sh --openpeon --no-rc` | coding_agents — agent completion sounds; **never run `peon-ping-setup`** (hooks are declared in `dot_claude/modify_settings.json.tmpl`). Gated by the `agentSounds` prompt. See [agent-sounds.md](../tools/agent-sounds.md) |
-| **pi** | `mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent` | same | coding_agents |
+| **pi** | official managed installer `https://pi.dev/install.sh` → `~/.pi/agent/install` (lockfile-pinned), linked as `~/.local/bin/pi` | same | coding_agents |
 | **pia** | chezmoi external `~/.local/share/pi-agents/bin/pia` | same | `.chezmoiexternal.toml.tmpl` (`installCodingAgents`) |
 | **piper.yazi** | `ya pkg` (Yazi plugin) | `ya pkg` | devtools (yazi) |
 | **playerctl / wmctrl / xdotool** | n/a (playerctl: brew via media_control) | apt | gui_apps_linux; playerctl also via media_control (gated `installMediaControl`, backs `sysplay`/`sysnow`) |

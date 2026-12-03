@@ -37,7 +37,7 @@ Micro 隨 devtools 安裝：macOS 用 brew，Linux 用 apt／驗證 checksum 的
 | **Ansible roles** | 主要部分——26 個 role，涵蓋 shells、devtools、agents、語言工具鏈、網路、安全 | `dot_ansible/roles/*/tasks/main.yml` | 間接（每個 role 呼叫 brew / apt / mise / uv / npm / cargo / gem / dotnet / curl-installer / github-release 之一） |
 | **mise** | Runtime 版本：`node`、`bun`、`rust`、`go`、`dotnet`、`ruby`（oldEL：只有 ruby） | `dot_config/mise/config.toml.tmpl` | `mise` |
 | **uv** | Python CLI 工具（`python_uv_tools` ~13 個 + `llm_tools` 1 個 + `litellm`） | `dot_ansible/roles/python_uv_tools/defaults/main.yml`、`dot_ansible/roles/llm_tools/defaults/main.yml`、`coding_agents` 中的 ad-hoc `uv tool install`（specify-cli）+ `security_tools`（pre-commit） | `uv` (`uv tool upgrade --all`) |
-| **npm** (全域) | JS CLI（Pi、copilot-cli、codex、gemini-cli、openchamber、bitwarden、readability-cli）+ `tldr` + `tree-sitter-cli` | `js_cli_tools/defaults/main.yml`、散布的 `community.general.npm:` + `mise exec -- npm install -g` | `npm` (`npm -g update`) / Pi 另由 `agents` 處理穩定 prefix |
+| **npm** (全域) | JS CLI（copilot-cli、codex、gemini-cli、openchamber、bitwarden、readability-cli）+ `tldr` + `tree-sitter-cli` | `js_cli_tools/defaults/main.yml`、散布的 `community.general.npm:` + `mise exec -- npm install -g` | `npm` (`npm -g update`) |
 | **cargo** | Rust crates：`recon`、`pueue`（Linux）、`tree-sitter-cli`（fallback）、`alacritty`（Linux 編譯）、`modelsdev`（Linux fallback） | `rust_cargo_tools/defaults/main.yml`（目前為 `[]`）+ 在 task 中硬寫 | `cargo` (`cargo install-update -a`) |
 | **go** (`go install`) | Linux gopls；個人工具來源另由 personal role 管理 | `go_tools/defaults/main.yml` | `go` |
 | **dotnet** (全域工具) | `azure-cost-cli`（binary `azure-cost`） | `dotnet_tools/defaults/main.yml` | `dotnet` |
@@ -345,7 +345,7 @@ Role:`dot_ansible/roles/coding_agents/tasks/main.yml`。由
 | `terminal-notifier` / `libnotify-bin` | brew formula / apt(Debian) | 僅 apt(Debian) | 通知輔助,9–29 行 |
 | **Claude Code** | brew cask `claude-code` | `curl https://claude.ai/install.sh \| bash` → `~/.claude/local/bin/claude` | 33–71 行;非 amd64/arm64 架構跳過 |
 | **OpenCode** | `curl https://opencode.ai/install \| bash -s -- --no-modify-path` → `~/.opencode/bin/opencode` | 同 | 73–107 行。跨平台統一安裝;`--no-modify-path` 阻止 installer 改寫 chezmoi 管理的 shell rc。容器映像 (container image) 變體見 [`pitfalls/opencode-docker-opentui-glibc-loader-missing.md`](https://github.com/daviddwlee84/dotfiles/blob/main/pitfalls/opencode-docker-opentui-glibc-loader-missing.md) |
-| **Pi** (`pi`) | `mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent` | 同 | role 最後區段。需要 Node ≥ 22.19；先以 transaction 安裝並驗證 stable canonical copy，再從其他 npm prefix 移除精確的已棄用／重複 package |
+| **Pi** (`pi`) | 官方 managed installer `https://pi.dev/install.sh` → `~/.pi/agent/install`（lockfile-pinned）+ `~/.local/bin/pi` link | 同 | role 最後區段。需要 Node ≥ 22.19；以 mise 的 node/npm 非互動執行 installer，驗證 managed link 後才移除舊的 `@earendil-works`／`@mariozechner` npm copy；安裝失敗會還原舊 command |
 | **Oh My Pi** (`omp`) | `curl https://omp.sh/install \| sh -s -- --binary` → `~/.local/bin/omp` | 同 | role 最後區段。先 read-only 偵測 package copy，安裝／驗證 binary 後才移除精確的 `@oh-my-pi/pi-coding-agent` npm/Bun globals；失敗會還原舊 command，不支援主機不 migration |
 | **pia** | chezmoi external → `~/.local/share/pi-agents/bin/pia` | 同 | 由 `installCodingAgents` gate 的 CLI + combo checkout；`08_pi_agents.sh` 在 mise/Bun 後重申 canonical Pi/OMP/pia precedence，runtime/session state 不在 checkout 內 |
 | **Cursor CLI**(`cursor-agent`) | `curl https://cursor.com/install \| bash` | 同 | 112–124 行;brew cask 因簽章 (code-signing) 問題棄用 |
@@ -549,11 +549,10 @@ Linux 顯式用 `mise exec -- npm` 避開 Ubuntu apt 的 npm(太舊;系統
 Node 12 連現代套件的 `engine` 檢查都過不了,而且 `/usr/local/lib/node_modules`
 是 root-owned,讓非 root 使用者的 `--global` 安裝壞掉)。見
 [`pitfalls/ansible-js-cli-tools-old-system-node.md`](https://github.com/daviddwlee84/dotfiles/blob/main/pitfalls/ansible-js-cli-tools-old-system-node.md)。
-Pi 在兩個 OS 都刻意優先使用 mise，並加上 `--prefix ~/.local`：它與
-`pia` 共用 Node 22.19 的最低需求，而固定 prefix 能跨 mise Node 版本替換
-保留 command。role 會先安裝並驗證 canonical copy，再從不同的 active
-npm prefix 移除精確的 deprecated／duplicate Pi package，因此失敗的
-migration 不會破壞原本可用的 command。
+Pi 已不再是 npm global package，改用官方 managed installer（見
+[pi-agents.zh-TW.md](../tools/pi-agents.zh-TW.md)）。role 會在 managed install
+驗證成功後，才移除舊的 global `@earendil-works/pi-coding-agent`／
+`@mariozechner/pi-coding-agent` copy。
 
 **清單**:
 
@@ -561,7 +560,6 @@ migration 不會破壞原本可用的 command。
 |---|---|---|
 | `readability-cli` | `readable` | `js_cli_tools/defaults/main.yml` |
 | `@bitwarden/cli` | `bw` | `bitwarden/tasks/main.yml` |
-| `@earendil-works/pi-coding-agent` | `pi` | `coding_agents/tasks/main.yml`（`--ignore-scripts --prefix ~/.local`；移除已棄用的 `@mariozechner/pi-coding-agent`） |
 | `@githubnext/github-copilot-cli` | `github-copilot-cli` | `coding_agents/tasks/main.yml:134-168` |
 | `@openai/codex` | `codex`(僅 Linux — macOS 走 brew cask) | `coding_agents/tasks/main.yml:172-236` |
 | `@google/gemini-cli` | `gemini`(Linux 永遠;macOS 在 brew formula 失敗時 fallback) | `coding_agents/tasks/main.yml:240-300` |
@@ -570,8 +568,8 @@ migration 不會破壞原本可用的 command。
 | `tree-sitter-cli` | `tree-sitter` | `lazyvim_deps/tasks/main.yml`(優先於 cargo fallback) |
 
 **升級**:`just upgrade-npm` → `npm -g update`,有 `mise exec --` fallback。
-Pi 使用固定的 `~/.local` prefix，因此由 `just upgrade-agents` 先跑
-`pi update --self`，失敗時以同一個 prefix 的 npm install fallback 更新。
+Pi 由 `just upgrade-agents` 升級：先跑 `pi update --self`，失敗時重跑
+managed installer（舊的 npm 安裝會先被 migrate）。
 
 **新增 npm 工具**:在 `js_cli_tools/defaults/main.yml` 附加(給一般工具);
 若是 agent CLI,改在 `coding_agents/tasks/main.yml` 新增安裝 task,
@@ -1155,7 +1153,7 @@ agent-specific 升級路徑。
 | **OrbStack** | brew cask | n/a | docker |
 | **pandoc** | brew | apt | devtools |
 | **peon-ping** (`peon`) | brew tap `PeonPing/tap` (needs `brew trust`, Homebrew 6 gate) | `install.sh --openpeon --no-rc` | coding_agents — agent completion sounds; **never run `peon-ping-setup`** (hooks are declared in `dot_claude/modify_settings.json.tmpl`). Gated by the `agentSounds` prompt. See [agent-sounds.md](../tools/agent-sounds.md) |
-| **pi** | `mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent` | same | coding_agents |
+| **pi** | official managed installer `https://pi.dev/install.sh` → `~/.pi/agent/install` (lockfile-pinned), linked as `~/.local/bin/pi` | same | coding_agents |
 | **pia** | chezmoi external `~/.local/share/pi-agents/bin/pia` | same | `.chezmoiexternal.toml.tmpl` (`installCodingAgents`) |
 | **piper.yazi** | `ya pkg` (Yazi plugin) | `ya pkg` | devtools (yazi) |
 | **playerctl / wmctrl / xdotool** | n/a (playerctl: brew via media_control) | apt | gui_apps_linux; playerctl also via media_control (gated `installMediaControl`, backs `sysplay`/`sysnow`) |
