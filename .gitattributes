@@ -1,0 +1,4 @@
+# BEGIN dev agent-history
+"/.specstory" export-ignore
+"/.specstory/**" export-ignore
+# END dev agent-history
