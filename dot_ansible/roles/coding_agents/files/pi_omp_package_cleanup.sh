@@ -7,6 +7,11 @@ set -euo pipefail
 mode="${1:-}"
 managed_prefix="${PI_AGENTS_MANAGED_PREFIX:-$HOME/.local}"
 managed_prefix="${managed_prefix%/}"
+# Pi's official managed installer keeps lockfile-pinned releases under the
+# agent dir and links $HOME/.local/bin/pi to its launcher.
+pi_agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+pi_agent_dir="${pi_agent_dir%/}"
+pi_installer_url="${PI_INSTALLER_URL:-https://pi.dev/install.sh}"
 changed=0
 
 if [ -x "$HOME/.local/bin/mise" ]; then
@@ -68,16 +73,45 @@ package_manifest() {
 
 pi_is_canonical() {
   local pi_path="$managed_prefix/bin/pi"
-  local package_root="$managed_prefix/lib/node_modules/@earendil-works/pi-coding-agent"
-  [ -f "$package_root/package.json" ] && [ -x "$pi_path" ] || return 1
-  run_node -e '
-    const fs = require("node:fs");
-    const path = require("node:path");
-    const bin = fs.realpathSync(process.argv[1]);
-    const root = fs.realpathSync(process.argv[2]);
-    process.exit(bin.startsWith(root + path.sep) ? 0 : 1);
-  ' "$pi_path" "$package_root" >/dev/null 2>&1 || return 1
+  [ -L "$pi_path" ] || return 1
+  [ "$(readlink "$pi_path")" = "$pi_agent_dir/bin/pi" ] || return 1
+  [ -f "$pi_agent_dir/install/managed-install.json" ] || return 1
+  [ -x "$pi_agent_dir/bin/pi" ] || return 1
   run_pi >/dev/null 2>&1
+}
+
+# Run the official installer non-interactively:
+# - PATH exposes only the stable bin dir (so the managed link lands there),
+#   the selected node/npm, and system tools. Duplicate Pi copies in npm's
+#   active prefix therefore cannot make the installer refuse or migrate them;
+#   pi-cleanup removes those afterwards.
+# - The installer prompts through /dev/tty even with stdin redirected, so
+#   detach it from the controlling terminal when perl is available.
+run_pi_managed_installer() {
+  local work_dir="$1" node_dir rc=0
+  node_dir="$(run_node -e 'process.stdout.write(require("node:path").dirname(process.execPath))')"
+  [ -x "$node_dir/node" ] && [ -x "$node_dir/npm" ] || {
+    printf 'Pi managed install requires node and npm side by side (found: %s)\n' "$node_dir" >&2
+    return 127
+  }
+  mkdir -p "$work_dir/bin" "$managed_prefix/bin"
+  ln -s "$node_dir/node" "$work_dir/bin/node"
+  ln -s "$node_dir/npm" "$work_dir/bin/npm"
+
+  curl -fsSL --connect-timeout 10 --max-time 120 "$pi_installer_url" \
+    -o "$work_dir/install.sh"
+
+  local installer_path="$managed_prefix/bin:$work_dir/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  if command -v perl >/dev/null 2>&1; then
+    PATH="$installer_path" perl -MPOSIX -e '
+      my $pid = fork; die "fork: $!" unless defined $pid;
+      if ($pid) { waitpid($pid, 0); exit($? & 127 ? 1 : $? >> 8); }
+      POSIX::setsid(); exec @ARGV or exit 127;
+    ' sh "$work_dir/install.sh" </dev/null || rc=$?
+  else
+    PATH="$installer_path" sh "$work_dir/install.sh" </dev/null || rc=$?
+  fi
+  return "$rc"
 }
 
 # Package-manager removal may own the same bin path as the already-verified
@@ -133,15 +167,20 @@ bun_bin_dir="${bun_bin_dir%/}"
 bun_omp_manifest="$bun_global_dir/node_modules/@oh-my-pi/pi-coding-agent/package.json"
 
 case "$mode" in
-pi-install)
+pi-install | pi-reinstall)
+  # pi-install is idempotent; pi-reinstall (upgrade fallback) always re-runs
+  # the managed installer, which activates the latest release atomically.
   pi_path="$managed_prefix/bin/pi"
 
-  if ! pi_is_canonical; then
+  if [ "$mode" = pi-reinstall ] || ! pi_is_canonical; then
     backup_dir="$(mktemp -d "${TMPDIR:-/tmp}/pi-install.XXXXXX")"
     backup_path="$backup_dir/pi"
     had_backup=0
     committed=0
 
+    # Move the current command aside so the installer does a clean managed
+    # install into $managed_prefix/bin instead of migrating/refusing an npm
+    # copy. The old npm package itself is removed by pi-cleanup.
     if [ -e "$pi_path" ] || [ -L "$pi_path" ]; then
       mkdir -p "${pi_path%/*}"
       mv "$pi_path" "$backup_path"
@@ -162,10 +201,8 @@ pi-install)
     }
     trap rollback_pi EXIT
 
-    run_npm install -g --ignore-scripts --prefix "$managed_prefix" \
-      "@earendil-works/pi-coding-agent"
-    [ -x "$pi_path" ]
-    run_pi >/dev/null
+    run_pi_managed_installer "$backup_dir/work"
+    pi_is_canonical
 
     committed=1
     changed=1
@@ -176,9 +213,12 @@ pi-install)
   ;;
 
 pi-cleanup)
-  # Cleanup happens only after Ansible has verified the stable canonical Pi.
-  # Preserve that bin while npm removes the deprecated stable package.
+  # Cleanup happens only after Ansible has verified the managed Pi. Preserve
+  # its link while npm removes the deprecated package and the pre-managed npm
+  # install from the stable prefix.
   npm_remove_if_present "$managed_prefix" "@mariozechner/pi-coding-agent" \
+    "$managed_prefix/bin/pi"
+  npm_remove_if_present "$managed_prefix" "@earendil-works/pi-coding-agent" \
     "$managed_prefix/bin/pi"
   if [ -n "$active_npm_prefix" ] && [ "$active_npm_prefix" != "$managed_prefix" ]; then
     npm_remove_if_present "$active_npm_prefix" "@mariozechner/pi-coding-agent"
@@ -265,7 +305,7 @@ omp-cleanup)
   ;;
 
 *)
-  printf 'usage: %s {pi-install|pi-cleanup|omp-status|omp-install|omp-cleanup}\n' \
+  printf 'usage: %s {pi-install|pi-reinstall|pi-cleanup|omp-status|omp-install|omp-cleanup}\n' \
     "${0##*/}" >&2
   exit 2
   ;;

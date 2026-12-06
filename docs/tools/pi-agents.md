@@ -10,17 +10,30 @@ then `gh auth setup-git`).
 
 | Command | Installed by | Location | Upgrade path |
 |---|---|---|---|
-| `pi` | npm package `@earendil-works/pi-coding-agent` | `~/.local/bin/pi` | `just upgrade-agents` |
+| `pi` | official managed installer (`https://pi.dev/install.sh`) | `~/.local/bin/pi` → `~/.pi/agent/bin/pi` | `pi update` / `just upgrade-agents` |
 | `omp` | official prebuilt installer | `~/.local/bin/omp` | `just upgrade-agents` |
 | `pia` | chezmoi git external | `~/.local/share/pi-agents/bin/pia` | `just upgrade-externals` |
 
-The Pi package is installed with `--ignore-scripts` into a stable
-`~/.local` npm prefix. This keeps the command available when mise upgrades
-Node. Setup transactionally installs and verifies the canonical copy first,
-then removes deprecated `@mariozechner/pi-coding-agent` and duplicate
-maintained Pi packages from npm's active runtime prefix. If installation or
-verification fails, the previous `pi` command is restored and cleanup does not
-start.
+Pi uses upstream's managed installation. The installer downloads a
+release-specific `package.json` + `package-lock.json`, runs
+`npm ci --ignore-scripts` into `~/.pi/agent/install/releases/<version>`, smoke
+tests it, and only then switches `~/.pi/agent/install/current-version`. Every
+transitive dependency is therefore lockfile-pinned, upgrades are atomic, and
+older releases stay on disk. `~/.local/bin/pi` is a symlink to the
+`~/.pi/agent/bin/pi` launcher; Node still comes from PATH (mise), so a mise
+Node upgrade never strands the command. Sessions, auth, and settings in
+`~/.pi/agent` are untouched.
+
+`pi_omp_package_cleanup.sh pi-install` runs the installer non-interactively:
+it moves the current `~/.local/bin/pi` aside, gives the installer a minimal
+PATH (`~/.local/bin`, the mise node/npm, system dirs) so the link lands in
+`~/.local/bin` and stray copies cannot block it, and detaches it from the
+terminal so its prompts never wait for a key. After verification,
+`pi-cleanup` removes the legacy npm packages (`@earendil-works/...` and
+deprecated `@mariozechner/...`) from `~/.local` and npm's active prefix. If
+installation or verification fails, the previous `pi` command is restored and
+cleanup does not start. `just upgrade-agents` migrates a legacy npm install,
+otherwise runs `pi update --self` and falls back to `pi-reinstall`.
 
 OMP is forced onto its prebuilt-binary channel; otherwise its installer
 switches to Bun whenever Bun exists and can fail on an older Bun before trying

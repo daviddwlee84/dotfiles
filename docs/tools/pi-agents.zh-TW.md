@@ -9,15 +9,27 @@ credential（例如 `gh auth login` 後再執行 `gh auth setup-git`）。
 
 | Command | 安裝方式 | 位置 | 升級路徑 |
 |---|---|---|---|
-| `pi` | npm 套件 `@earendil-works/pi-coding-agent` | `~/.local/bin/pi` | `just upgrade-agents` |
+| `pi` | 官方 managed installer（`https://pi.dev/install.sh`） | `~/.local/bin/pi` → `~/.pi/agent/bin/pi` | `pi update`／`just upgrade-agents` |
 | `omp` | 官方 prebuilt installer | `~/.local/bin/omp` | `just upgrade-agents` |
 | `pia` | chezmoi git external | `~/.local/share/pi-agents/bin/pia` | `just upgrade-externals` |
 
-Pi 以 `--ignore-scripts` 安裝到固定的 `~/.local` npm prefix，mise 升級
-Node 後 command 不會跟著舊 Node 版本目錄消失。setup 會先以 transaction
-安裝並驗證 canonical copy，再從 npm active runtime prefix 移除已棄用的
-`@mariozechner/pi-coding-agent` 與重複的 maintained Pi package。如果安裝或
-驗證失敗，會還原舊 `pi` command，且不會開始 cleanup。
+Pi 使用 upstream 的 managed installation。installer 會下載該版本專屬的
+`package.json` + `package-lock.json`，以 `npm ci --ignore-scripts` 安裝到
+`~/.pi/agent/install/releases/<version>`，smoke test 通過後才切換
+`~/.pi/agent/install/current-version`。因此所有 transitive dependency 都由
+lockfile pin 住、升級是 atomic 的，舊版也會保留在磁碟上。`~/.local/bin/pi`
+是指向 `~/.pi/agent/bin/pi` launcher 的 symlink；Node 仍從 PATH（mise）取得，
+mise 升級 Node 不會讓 command 失效。`~/.pi/agent` 裡的 sessions、auth、
+settings 不受影響。
+
+`pi_omp_package_cleanup.sh pi-install` 會以非互動方式執行 installer：先把現有
+`~/.local/bin/pi` 移開，給 installer 最小的 PATH（`~/.local/bin`、mise 的
+node/npm、系統目錄），讓 link 一定落在 `~/.local/bin`，其他殘留 copy 也擋不住；
+並把它與 terminal 分離，提示不會卡著等按鍵。驗證後，`pi-cleanup` 才從
+`~/.local` 與 npm active prefix 移除舊的 npm package（`@earendil-works/...`
+與已棄用的 `@mariozechner/...`）。安裝或驗證失敗時會還原舊 `pi` command，
+且不會開始 cleanup。`just upgrade-agents` 會先 migrate 舊的 npm 安裝，否則跑
+`pi update --self`，失敗再 fallback 到 `pi-reinstall`。
 
 OMP 強制使用 prebuilt binary；否則 installer 只要看到 Bun 就會改走 Bun，
 而過舊的 Bun 會讓安裝在嘗試 standalone build 前就失敗。setup 會先以

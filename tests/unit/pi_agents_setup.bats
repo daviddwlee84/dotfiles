@@ -75,14 +75,17 @@ case "$cmd" in
 esac
 EOF
   chmod +x "$BATS_STUB_DIR/npm"
+  _write_node_stub
+}
+
+# The managed installer helper asks node for process.execPath and links that
+# directory's node/npm into the installer's private PATH.
+_write_node_stub() {
   cat >"$BATS_STUB_DIR/node" <<'EOF'
 #!/bin/sh
 set -eu
 [ "${1:-}" = "-e" ] || exit 2
-case "$(readlink "$3" 2>/dev/null || true)" in
-  *"@earendil-works/pi-coding-agent"*) exit 0 ;;
-  *) exit 1 ;;
-esac
+printf '%s' "${0%/*}"
 EOF
   chmod +x "$BATS_STUB_DIR/node"
 }
@@ -100,12 +103,46 @@ EOF
   chmod +x "$BATS_STUB_DIR/bun"
 }
 
+# One curl stub serves both official installers:
+# - https://omp.sh/install is piped to sh (stdout);
+# - https://pi.dev/install.sh is saved with -o. The fake managed installer
+#   records the PATH it saw, then lays out ~/.pi/agent like the real one.
 _write_curl_stub() {
   cat >"$BATS_STUB_DIR/curl" <<'EOF'
 #!/bin/sh
 set -eu
-[ "${PIA_TEST_FAIL_OMP_INSTALL:-0}" -ne 1 ] || exit 22
-cat <<'INSTALLER'
+out=""
+url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    --connect-timeout|--max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+printf '%s\n' "$url" >>"${PIA_TEST_CURL_LOG:-/dev/null}"
+case "$url" in
+  https://pi.dev/install.sh)
+    [ -n "$out" ] || exit 2
+    cat >"$out" <<'INSTALLER'
+#!/bin/sh
+set -eu
+printf 'PATH=%s\n' "$PATH" >>"${PIA_TEST_INSTALLER_LOG:-/dev/null}"
+printf 'existing=%s\n' "$(command -v pi || true)" >>"${PIA_TEST_INSTALLER_LOG:-/dev/null}"
+[ "${PIA_TEST_FAIL_PI_INSTALL:-0}" -ne 1 ] || exit 42
+command -v node >/dev/null && command -v npm >/dev/null
+agent="$HOME/.pi/agent"
+mkdir -p "$agent/bin" "$agent/install" "$HOME/.local/bin"
+printf '%s\n' '{"kind":"pi-managed-install"}' >"$agent/install/managed-install.json"
+printf '%s\n' '#!/bin/sh' '[ "${1:-}" = "--version" ]' >"$agent/bin/pi"
+chmod +x "$agent/bin/pi"
+ln -s "$agent/bin/pi" "$HOME/.local/bin/pi"
+INSTALLER
+    ;;
+  https://omp.sh/install)
+    [ "${PIA_TEST_FAIL_OMP_INSTALL:-0}" -ne 1 ] || exit 22
+    cat <<'INSTALLER'
 #!/bin/sh
 set -eu
 mkdir -p "$PI_INSTALL_DIR"
@@ -115,6 +152,9 @@ cat >"$PI_INSTALL_DIR/omp" <<'BINARY'
 BINARY
 chmod +x "$PI_INSTALL_DIR/omp"
 INSTALLER
+    ;;
+  *) exit 22 ;;
+esac
 EOF
   chmod +x "$BATS_STUB_DIR/curl"
 }
@@ -209,46 +249,56 @@ EOF
   done
 }
 
-@test "Pi migration verifies canonical install before removing exact shadows" {
+@test "Pi migration verifies managed install before removing exact npm shadows" {
   local test_home="$BATS_TEST_TMPDIR/pi-home"
   local managed="$test_home/.local"
   local active="$BATS_TEST_TMPDIR/mise-node"
   local npm_log="$BATS_TEST_TMPDIR/pi-npm.log"
+  local curl_log="$BATS_TEST_TMPDIR/pi-curl.log"
+  local installer_log="$BATS_TEST_TMPDIR/pi-installer.log"
   mkdir -p "$test_home"
   _write_npm_stub
+  _write_curl_stub
   _seed_npm_package "$active" "@mariozechner/pi-coding-agent" pi
   _seed_npm_package "$active" "@earendil-works/pi-coding-agent" pi
   _seed_npm_package "$active" "@keep/tool" keep
   _seed_npm_package "$managed" "@mariozechner/pi-coding-agent" pi
+  _seed_npm_package "$managed" "@earendil-works/pi-coding-agent" pi
   _seed_npm_package "$managed" "@keep/stable" keep-stable
 
-  run env HOME="$test_home" PI_AGENTS_MANAGED_PREFIX="$managed" \
-    PIA_TEST_ACTIVE_PREFIX="$active" PIA_TEST_NPM_LOG="$npm_log" \
-    PATH="$BATS_STUB_DIR:/usr/bin:/bin" bash "$CLEANUP" pi-install
+  local -a common=(env HOME="$test_home" PI_AGENTS_MANAGED_PREFIX="$managed"
+    PIA_TEST_ACTIVE_PREFIX="$active" PIA_TEST_NPM_LOG="$npm_log"
+    PIA_TEST_CURL_LOG="$curl_log" PIA_TEST_INSTALLER_LOG="$installer_log"
+    PATH="$active/bin:$BATS_STUB_DIR:/usr/bin:/bin")
+
+  run "${common[@]}" bash "$CLEANUP" pi-install
   [ "$status" -eq 0 ]
   [[ "$output" == *'PI_INSTALL_CHANGED=1'* ]]
+  [ "$(readlink "$managed/bin/pi")" = "$test_home/.pi/agent/bin/pi" ]
+  [ -f "$test_home/.pi/agent/install/managed-install.json" ]
+  # The installer saw a clean slot and a PATH without npm's active prefix.
+  grep -Fxq 'existing=' "$installer_log"
+  ! grep -Fq "$active/bin" "$installer_log"
+  grep -Fq "PATH=$managed/bin:" "$installer_log"
+  # Nothing is removed until pi-cleanup.
   [ -f "$active/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
   [ -f "$active/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
   [ -f "$managed/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
   [ -f "$managed/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
-  [ -x "$managed/bin/pi" ]
 
-  run env HOME="$test_home" PI_AGENTS_MANAGED_PREFIX="$managed" \
-    PIA_TEST_ACTIVE_PREFIX="$active" PIA_TEST_NPM_LOG="$npm_log" \
-    PATH="$BATS_STUB_DIR:/usr/bin:/bin" bash "$CLEANUP" pi-install
+  run "${common[@]}" bash "$CLEANUP" pi-install
   [ "$status" -eq 0 ]
   [[ "$output" == *'PI_INSTALL_CHANGED=0'* ]]
+  [ "$(grep -c 'pi.dev/install.sh' "$curl_log")" -eq 1 ]
 
-  run env HOME="$test_home" PI_AGENTS_MANAGED_PREFIX="$managed" \
-    PIA_TEST_ACTIVE_PREFIX="$active" PIA_TEST_NPM_LOG="$npm_log" \
-    PATH="$BATS_STUB_DIR:/usr/bin:/bin" bash "$CLEANUP" pi-cleanup
+  run "${common[@]}" bash "$CLEANUP" pi-cleanup
   [ "$status" -eq 0 ]
   [[ "$output" == *'PI_CLEANUP_CHANGED=1'* ]]
   [ ! -e "$active/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
   [ ! -e "$active/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
   [ ! -e "$managed/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
-  [ -f "$managed/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
-  [ -x "$managed/bin/pi" ]
+  [ ! -e "$managed/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
+  [ "$(readlink "$managed/bin/pi")" = "$test_home/.pi/agent/bin/pi" ]
   [ -f "$active/lib/node_modules/@keep/tool/package.json" ]
   [ -x "$active/bin/keep" ]
   [ -f "$managed/lib/node_modules/@keep/stable/package.json" ]
@@ -256,7 +306,16 @@ EOF
 
   grep -Fq "uninstall -g --ignore-scripts --prefix $active @mariozechner/pi-coding-agent" "$npm_log"
   grep -Fq "uninstall -g --ignore-scripts --prefix $active @earendil-works/pi-coding-agent" "$npm_log"
-  grep -Eq "install -g --ignore-scripts --prefix $managed( --force)? @earendil-works/pi-coding-agent" "$npm_log"
+  grep -Fq "uninstall -g --ignore-scripts --prefix $managed @earendil-works/pi-coding-agent" "$npm_log"
+  ! grep -Eq '^install ' "$npm_log"
+
+  # pi-reinstall (upgrade fallback) always re-runs the installer.
+  rm -f "$managed/bin/pi" "$test_home/.pi/agent/bin/pi"
+  mkdir -p "$test_home/.pi/agent/bin"
+  run "${common[@]}" bash "$CLEANUP" pi-reinstall
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'PI_INSTALL_CHANGED=1'* ]]
+  [ "$(grep -c 'pi.dev/install.sh' "$curl_log")" -eq 2 ]
 }
 
 @test "OMP migration verifies binary install before removing exact npm and Bun shadows" {
@@ -343,12 +402,12 @@ EOF
     bash "$CLEANUP" pi-install
   [ "$status" -ne 0 ]
   [ -x "$managed/bin/pi" ]
+  [ ! -L "$managed/bin/pi" ]
   grep -Fxq 'exit 0' "$managed/bin/pi"
   [ -f "$managed/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
   [ -f "$active/lib/node_modules/@mariozechner/pi-coding-agent/package.json" ]
-  [ ! -e "$managed/lib/node_modules/@earendil-works/pi-coding-agent/package.json" ]
+  [ ! -e "$test_home/.pi/agent/install/managed-install.json" ]
   ! grep -Fq 'uninstall ' "$npm_log"
-  ! grep -Fq -- '--force' "$npm_log"
 
   run env HOME="$test_home" PI_AGENTS_MANAGED_PREFIX="$managed" \
     PIA_TEST_ACTIVE_PREFIX="$active" PIA_TEST_NPM_LOG="$npm_log" \
@@ -376,8 +435,8 @@ EOF
   [[ "$omp_block" == *'not (oldEL | default(false))'* ]]
   local pi_install_line pi_verify_line pi_cleanup_line
   local omp_install_line omp_verify_line omp_cleanup_line
-  pi_install_line="$(grep -n 'Install and transactionally verify maintained Pi' "$ROLE" | cut -d: -f1)"
-  pi_verify_line="$(grep -n 'Verify Pi can start from the managed npm runtime' "$ROLE" | cut -d: -f1)"
+  pi_install_line="$(grep -n 'Install and transactionally verify Pi via the official managed installer' "$ROLE" | cut -d: -f1)"
+  pi_verify_line="$(grep -n 'Verify Pi can start from the managed install' "$ROLE" | cut -d: -f1)"
   pi_cleanup_line="$(grep -n 'Remove deprecated and duplicate Pi packages after canonical verification' "$ROLE" | cut -d: -f1)"
   omp_install_line="$(grep -n 'Install Oh My Pi from the official prebuilt binary' "$ROLE" | cut -d: -f1)"
   omp_verify_line="$(grep -n 'Verify Oh My Pi can start from the canonical install path' "$ROLE" | cut -d: -f1)"
@@ -399,7 +458,11 @@ EOF
   grep -Fq 'cmd: "{{ ansible_facts['"'"'env'"'"']['"'"'HOME'"'"'] }}/.local/bin/omp --version"' "$ROLE"
   grep -Fq 'local pi_cmd="$HOME/.local/bin/pi"' "$UPGRADES"
   grep -Fq 'local pi_update="$pi_cmd update --self"' "$UPGRADES"
-  grep -Fq -- '--prefix \"$HOME/.local\" @earendil-works/pi-coding-agent' "$UPGRADES"
+  grep -Fq 'https://pi.dev/install.sh' "$CLEANUP"
+  grep -Fq 'pi_omp_package_cleanup.sh"' "$UPGRADES"
+  grep -Fq '"$pi_helper" pi-reinstall' "$UPGRADES"
+  grep -Fq '"$pi_helper" pi-install' "$UPGRADES"
+  ! grep -Fq 'install -g --ignore-scripts --prefix' "$UPGRADES"
   grep -Fq 'local omp_cmd="$HOME/.local/bin/omp"' "$UPGRADES"
   grep -Fq 'local omp_update="$omp_cmd update"' "$UPGRADES"
   grep -Fq 'PI_INSTALL_DIR=\"$HOME/.local/bin\" sh -s -- --binary' "$UPGRADES"
@@ -409,6 +472,7 @@ EOF
   local test_home="$BATS_TEST_TMPDIR/upgrade-home"
   local npm_log="$BATS_TEST_TMPDIR/npm.log"
   local agent_log="$BATS_TEST_TMPDIR/agents.log"
+  local curl_log="$BATS_TEST_TMPDIR/curl.log"
   mkdir -p "$test_home/.local/bin"
 
   for agent in pi omp; do
@@ -430,20 +494,22 @@ EOF
 printf '%s\n' "$*" >>"$PIA_TEST_NPM_LOG"
 EOF
   chmod +x "$BATS_STUB_DIR/npm"
-  cat >"$BATS_STUB_DIR/curl" <<'EOF'
-#!/bin/sh
-printf '%s\n' '#!/bin/sh' 'exit 0'
-EOF
-  chmod +x "$BATS_STUB_DIR/curl"
+  _write_curl_stub
+  _write_node_stub
+  # Already a managed install, so the upgrade tries `pi update --self` first.
+  mkdir -p "$test_home/.pi/agent/install"
+  printf '%s\n' '{}' >"$test_home/.pi/agent/install/managed-install.json"
 
   run env HOME="$test_home" PIA_TEST_NPM_LOG="$npm_log" \
-    PIA_TEST_AGENT_LOG="$agent_log" \
+    PIA_TEST_AGENT_LOG="$agent_log" PIA_TEST_CURL_LOG="$curl_log" \
     PATH="$BATS_STUB_DIR:/usr/bin:/bin" \
     bash "$UPGRADES" agents
   [ "$status" -eq 0 ]
   [[ "$output" == *'Pi self-update failed/timed out'* ]]
   [[ "$output" == *'Oh My Pi self-update failed/timed out'* ]]
-  grep -Fq "install -g --ignore-scripts --prefix $test_home/.local @earendil-works/pi-coding-agent" "$npm_log"
+  grep -Fxq 'https://pi.dev/install.sh' "$curl_log"
+  [ "$(readlink "$test_home/.local/bin/pi")" = "$test_home/.pi/agent/bin/pi" ]
+  ! grep -Eq '^install ' "$npm_log"
   grep -Fq 'canonical:pi' "$agent_log"
   grep -Fq 'canonical:omp' "$agent_log"
   ! grep -Fq 'shadow:' "$agent_log"

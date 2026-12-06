@@ -1856,13 +1856,16 @@
   ignore_errors: true
 
 # === Pi ===
-# `pia` and the maintained Pi package both require Node >= 22.19. Prefer the
-# mise-managed Node/npm pair, but pin npm's prefix to ~/.local so a future
-# mise Node upgrade does not strand the globally installed command in the old
-# version directory. This also keeps noRoot Linux hosts away from /usr/local.
-# The old @mariozechner package owns the same `pi` executable. Install and
-# verify the maintained @earendil-works line first, then remove exact legacy
-# shadows; a failed install restores the previous executable.
+# `pia` and Pi both require Node >= 22.19. Pi uses the official managed
+# installer (https://pi.dev/install.sh): it `npm ci`s a lockfile-pinned
+# release into ~/.pi/agent/install/releases/<version>, smoke-tests it, then
+# atomically switches `current-version` and links ~/.local/bin/pi to the
+# ~/.pi/agent/bin/pi launcher. Node still comes from PATH at runtime, so mise
+# Node upgrades never strand the command, and noRoot hosts stay out of
+# /usr/local. The helper runs the installer non-interactively with the
+# mise-managed node/npm; a failed install restores the previous executable.
+# Only after verification are the legacy npm packages (@mariozechner and the
+# pre-managed @earendil-works copy in ~/.local or npm's active prefix) removed.
 
 - name: Check whether Node is new enough for Pi and pia
   when: target_architecture not in ['armv7l', 'armv6l']
@@ -1892,7 +1895,7 @@
       Pi/pia skipped: @earendil-works/pi-coding-agent and pi-agents require
       Node >= 22.19; this host does not have a compatible managed Node runtime.
 
-- name: Install and transactionally verify maintained Pi in stable prefix
+- name: Install and transactionally verify Pi via the official managed installer
   when:
     - target_architecture not in ['armv7l', 'armv6l']
     - pi_node_runtime_check.rc | default(1) == 0
@@ -1908,7 +1911,7 @@
   retries: 3
   delay: 5
 
-- name: Verify Pi can start from the managed npm runtime
+- name: Verify Pi can start from the managed install
   when:
     - target_architecture not in ['armv7l', 'armv6l']
     - pi_node_runtime_check.rc | default(1) == 0
