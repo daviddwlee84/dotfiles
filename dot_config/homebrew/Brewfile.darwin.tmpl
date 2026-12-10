@@ -155,6 +155,17 @@ cask "tailscale-app"
 # cask "windows-app"      # Microsoft Remote Desktop
 # cask "teamviewer-host"
 # cask "sharemouse"       # KVM software
+{{ if eq .chezmoi.os "darwin" -}}
+{{ if semverCompare ">=14.0" (output "sw_vers" "-productVersion" | trim) -}}
+# Sill for Mac — menu-bar app that streams a Mac window/desktop to the Sill iPhone/iPad
+# app (free, open source, no account). Third-party tap; macOS 14+. Needs Screen
+# Recording + Accessibility (grant manually on first launch). https://getsill.app
+tap "saffsanity/sill"
+cask "saffsanity/sill/sill"
+{{ else -}}
+# Sill skipped: requires macOS 14 or newer.
+{{ end -}}
+{{ end }}
 
 # =============================================================================
 # Casks - Developer Tools

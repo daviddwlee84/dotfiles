@@ -1271,6 +1271,7 @@ list.
 | **shellcheck / shfmt** | brew | apt or release | devtools |
 | **sheprd** | `sheprd-labs/tap/sheprd` cask; macOS 14.2+ | SHA-256 verified stable `Sheprd-*.deb`; glibc 2.39+, x64/arm64, sudo | GUI bundle; apply installs missing copies only |
 | **sidecar** | brew tap `marcus/tap` | Linuxbrew → GitHub release | coding_agents |
+| **sill** | brew cask (`saffsanity/sill`); macOS 14+ | n/a | Brewfile.darwin |
 | **skopeo** | brew | apt (`universe`) | devtools — client-side registry copy; rung 3 of `docker-net pull`. See [docker-net.md](../tools/docker-net.md) |
 | **smartmontools** (`smartctl`) | n/a | apt/yum | homelab_tools |
 | **specify-cli** | `uv tool install` from git | same | coding_agents |

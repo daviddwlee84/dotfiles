@@ -1944,6 +1944,17 @@ mac = "brew tap `marcus/tap`"
 linux = "Linuxbrew → GitHub release"
 
 [[tool]]
+id = "sill"
+bins = []
+category = "GUI Apps"
+desc = "Stream a Mac window/desktop to iPhone/iPad (menu-bar app)"
+role = "Brewfile.darwin"
+gate = "installBrewApps"
+app = "Sill"
+mac = "brew cask (`saffsanity/sill`); macOS 14+"
+linux = "n/a"
+
+[[tool]]
 id = "skopeo"
 category = "Cloud & Containers"
 desc = "Registry client: copy images without the Docker daemon"
