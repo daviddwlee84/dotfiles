@@ -59,6 +59,11 @@ agentSounds = "none"
 # 不碰你手寫的 ~/.claude/CLAUDE.md；改回 none 時 apply 會移除該 rule 檔。
 # 見 docs/tools/agent-language-policy.md
 agentLanguagePolicy = {{ promptChoiceOnce . "agentLanguagePolicy" "Agent language policy (none|zh-TW)" (list "none" "zh-TW") "none" | quote }}
+# 是否把這個 repo 的 Codex 偏好（personality、model_reasoning_effort、
+# [features]、[tui]、plugins）合併進 ~/.codex/config.toml。
+# false = 完全不碰這個檔案（已合併的 key 不會自動移除）；
+# ~/.codex/hooks.json 與 SpecStory 的 bypass/YOLO 啟動參數不受影響。
+manageCodexConfig = {{ promptBoolOnce . "manageCodexConfig" "Merge managed Codex preferences into ~/.codex/config.toml" true }}
 # 是否安裝十四件個人 CLI；macOS 走 Homebrew，Linux 走驗證 checksum 的 release（不需 Go SDK）。
 # 只裝 CLI，不啟動後端、不建立 credentials，也不在首次呼叫時下載。
 installPersonalTools = {{ promptBoolOnce . "installPersonalTools" "Install personal CLI suite (dev, translate, exp and lazy tools)" true }}

@@ -265,6 +265,19 @@ PROMPTS: tuple[Prompt, ...] = (
                     "不碰你手寫的 ~/.claude/CLAUDE.md；改回 none 時 apply 會移除該 rule 檔。\n"
                     "見 docs/tools/agent-language-policy.md")),
 
+    Prompt("manageCodexConfig", "bool", "Coding agents & AI",
+           "Codex config overlay",
+           "Merge this repo's Codex preferences (personality, reasoning effort, "
+           "[features], [tui], plugins) into ~/.codex/config.toml. Off = leave "
+           "that file entirely to the user; hooks.json and SpecStory's bypass/YOLO "
+           "launch flags are unaffected.",
+           default=True,
+           prompt_text="Merge managed Codex preferences into ~/.codex/config.toml",
+           comment=("是否把這個 repo 的 Codex 偏好（personality、model_reasoning_effort、\n"
+                    "[features]、[tui]、plugins）合併進 ~/.codex/config.toml。\n"
+                    "false = 完全不碰這個檔案（已合併的 key 不會自動移除）；\n"
+                    "~/.codex/hooks.json 與 SpecStory 的 bypass/YOLO 啟動參數不受影響。")),
+
     # --- Personal tools --------------------------------------------------
     Prompt("installPersonalTools", "bool", "Personal tools",
            "Personal CLI suite",

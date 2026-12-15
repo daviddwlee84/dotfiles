@@ -298,6 +298,11 @@ Library/Application Support/{{ . }}/**
 .codex/**
 {{- end }}
 
+{{- /* manageCodexConfig=false: leave ~/.codex/config.toml to the user. */}}
+{{- if not (dig "manageCodexConfig" true .) }}
+.codex/config.toml
+{{- end }}
+
 {{- if not (stat (joinPath .chezmoi.homeDir ".config" "opencode")) }}
 .config/opencode
 .config/opencode/**
