@@ -3,7 +3,7 @@
 **Symptoms** (grep this section): `zsh compinit: insecure directories and files, run compaudit for list.`, `Ignore insecure directories and files and continue [y] or abort compinit [n]?`, `[oh-my-zsh] Insecure completion-dependent directories detected:`, `[oh-my-zsh] For safety, we will not load completions from these directories until`, `compaudit | xargs chmod g-w,o-w` (suggested by oh-my-zsh but does NOT fix it), every **nested** zsh (tmux pane, `zsh` from an existing shell) prompts; fresh SSH login shells are clean.
 
 **First seen**: 2026-06-10 on `ta-stg` (Ubuntu 22.04, multi-user box where `/home/linuxbrew/.linuxbrew` was installed by user `taa`, current user `daweilee`)
-**Affects**: Ubuntu + oh-my-zsh + a Linuxbrew prefix owned by ANOTHER user. Only nested shells (inherited environment), not fresh logins.
+**Affects**: Ubuntu + oh-my-zsh + a Linuxbrew prefix owned by ANOTHER user. Only nested shells (inherited environment), not fresh logins. Also macOS with `/opt/homebrew` shared between admin users — see [§ macOS variant](#macos-variant-shared-opthomebrew-between-admin-users).
 **Status**: fixed — `skip_global_compinit=1` in `dot_zshenv.tmpl` + conditional `ZSH_DISABLE_COMPFIX=true` in `dot_zshrc.tmpl`.
 
 ## Symptom
@@ -97,6 +97,43 @@ client-side counterpart of Homebrew's own multi-user story:
    non-owned brew dirs from `fpath` before compinit would keep the full audit
    but drop completions for everything brew installs (rg, fd, gh, ...). On a
    team box where the shared prefix is trusted, that trade is strictly worse.
+
+## macOS variant — shared `/opt/homebrew` between admin users
+
+**First seen**: 2026-12-15 on a Mac mini shared by two admin users
+(`/opt/homebrew` owned by the current user, the other admin also runs
+`brew upgrade`).
+
+Same `[oh-my-zsh] Insecure completion-dependent directories detected:` wall,
+different cause mix:
+
+```text
+drwxrwxr-x@  7 <me>    admin   224 ... /opt/homebrew/share/zsh
+drwxrwxr-x@ 74 <me>    admin  2368 ... /opt/homebrew/share/zsh/site-functions
+lrwxr-xr-x@  1 <other> admin    55 ... /opt/homebrew/share/zsh/site-functions/_gh -> ../../../Cellar/gh/2.107.0/share/zsh/site-functions/_gh
+```
+
+- The dirs are `g+w` for `admin` — the Homebrew installer does this on
+  purpose so every admin can run brew. compaudit only forgives group write
+  for a group named after the user, so `admin` (root + both users) fails.
+- Each formula the other admin installs/upgrades leaves symlinks **owned by
+  them** (`_gh` above) — an ownership failure `chmod` can't fix.
+- `compaudit | xargs chmod g-w,o-w` would break the other admin's
+  `brew install`/`upgrade`, and `sudo chown` is undone by their next upgrade.
+
+The audit is meaningless here: everyone who can write those dirs is in
+`admin`, i.e. can already `sudo`. Fix (shipped, darwin-gated in
+`dot_zshrc.tmpl`, before oh-my-zsh is sourced): a glob-only check (no
+subprocess) sets `ZSH_DISABLE_COMPFIX=true` when anything in
+`/opt/homebrew/share/zsh{,/site-functions}` is group-writable or not owned by
+me, or a file in `site-functions` is owned by someone else. A single-owner
+prefix with clean perms keeps the full audit. No `/etc/zsh/zshrc` blocking
+prompt on macOS, so no `.zshenv` half is needed.
+
+Optional server-side hygiene (complements, does not replace, the client fix):
+agree that one account runs brew (`sudo -u <owner> brew ...`), and reclaim
+stray ownership with `sudo chown -R <owner> <paths>` (`chown -h` for
+symlinks).
 
 ## Things that do NOT fix it
 

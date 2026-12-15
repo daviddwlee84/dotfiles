@@ -100,6 +100,22 @@ if [[ -e /home/linuxbrew/.linuxbrew/bin/brew && ! -O /home/linuxbrew/.linuxbrew 
     ZSH_DISABLE_COMPFIX=true
 fi
 {{ end }}
+{{- if eq .chezmoi.os "darwin" }}
+# Shared /opt/homebrew (another admin also runs brew): the installer leaves
+# share/zsh{,/site-functions} admin-group-writable, and the other admin's
+# upgrades leave completion symlinks they own (e.g. _gh), so compaudit fails
+# and `chmod g-w` would break their `brew upgrade`. Every admin member can
+# sudo anyway, so the audit protects nothing here. Glob-only check (no
+# subprocess); a clean single-owner prefix keeps the full audit.
+# See pitfalls/zsh-insecure-directories-prompt-shared-linuxbrew.md § macOS.
+() {
+    local d=/opt/homebrew/share/zsh
+    [[ -d $d ]] || return 0
+    local -a shared=( $d{,/site-functions}(N^U) $d{,/site-functions}(Nf:g+w:) $d/site-functions/*(N^U) )
+    (( $#shared )) && ZSH_DISABLE_COMPFIX=true
+    return 0
+}
+{{ end }}
 
 # Load Oh-My-Zsh (also runs compinit)
 [[ -f "$ZSH/oh-my-zsh.sh" ]] && source "$ZSH/oh-my-zsh.sh"
