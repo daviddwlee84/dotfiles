@@ -1,6 +1,24 @@
 # ~/.zshenv - Loaded for all shells (interactive and non-interactive)
 # Keep minimal - only essential environment variables
 
+# `su <user>` WITHOUT `-` keeps the caller's exported environment, so the new
+# user's shell would read the CALLER's XDG dirs, oh-my-zsh, fpath and PATH
+# (symptom: `compinit:527: permission denied: /Users/<caller>/.cache/...`).
+# Drop every per-user path that points into ANOTHER user's home; a login
+# (`su -`, ssh, a new terminal) starts clean and is unaffected.
+# See pitfalls/su-without-dash-loads-caller-dotfiles.md.
+() {
+    setopt localoptions extendedglob
+    local h=${HOME%/} v
+    local foreign="(/Users|/home)/*~${h}(|/*)"
+    for v in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME \
+             ZSH ZSH_CACHE_DIR ZSH_CONFIG_DIR BASH_CONFIG_DIR; do
+        [[ ${(P)v} == ${~foreign} ]] && unset $v
+    done
+    fpath=( ${fpath:#${~foreign}} )
+    path=( ${path:#${~foreign}} )
+}
+
 {{ if eq .chezmoi.os "linux" -}}
 # Ubuntu's /etc/zsh/zshrc runs a bare `compinit` before ~/.zshrc. When the
 # inherited FPATH contains dirs that fail compaudit (e.g. a shared Linuxbrew's
