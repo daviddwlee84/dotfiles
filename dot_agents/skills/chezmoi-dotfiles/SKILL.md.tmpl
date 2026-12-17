@@ -23,6 +23,13 @@ selected at init.
   not from a worktree of the parent. For a cross-platform task in a nested
   `dotfiles-all`, specify the inner root explicitly there:
   `just sub-task open NAME dotfiles dotfiles-windows --root "$PWD"`.
+- **Before coding:** fetch the owning superproject and affected children; check
+  for dirty or divergent branches. Fast-forward clean tracking branches first.
+  For normal development, base new worktrees on the fetched upstream, not a
+  stale gitlink. For pinned children use `--base origin/main` with `sub-wt add`
+  or `--base dotfiles=origin/main --base dotfiles-windows=origin/main` with
+  `sub-task open` for both. Keep deliberate reproductions at the recorded pin;
+  never reset existing work or bump pins just to start development.
 - Read `CLAUDE.md` and `docs/` in the **chosen checkout**. `docs/` is not
   deployed except for a subset under `~/.config/docs/` for runtime helpers.
 - This host: profile `{{ dig "profile" "" . }}`, OS `{{ .chezmoi.os }}`/`{{ .chezmoi.arch }}`, primary shell `{{ dig "primaryShell" "zsh" . }}`.
@@ -34,6 +41,12 @@ worktree. Preview a task with `chezmoi --source "$worktree" diff` (absolute
 child path). Use that same `--source` for `edit`, `add`, `re-add` and any
 requested `apply`. A later apply from the deployment clone can undo worktree-only
 changes until that clone is updated.
+
+Worktree applies are temporary tests only. After an authorized push or merge
+lands on `main`, confirm the deployment clone is clean and on `main`, then
+`chezmoi git -- pull --ff-only origin main`. Use the default source (no
+`--source`) to diff, apply the requested targets and verify them. If the change
+has not landed, flag any temporary deployment; do not leave it as the final source.
 
 ```bash
 chezmoi diff                 # preview changes (also: just chezmoi-diff)
