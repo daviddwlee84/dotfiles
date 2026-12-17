@@ -14,7 +14,7 @@
 #        proxy .id       : claude-opus-4-8       (hyphenated)
 #        proxy alias     : claude-opus-4-8[1m]   (Claude Code-only suffix)
 #   2. _copilot_effective_model must honour the same precedence copilot-model
-#      writes with (project pin > $COPILOT_CLAUDE_MODEL > state file > default),
+#      writes with (project pin > $COPILOT_CLAUDE_MODEL > state file > live auto),
 #      or doctor validates a model the client never sends.
 
 load "../test_helper.bash"
@@ -27,6 +27,8 @@ setup() {
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/copilot-proxy.XXXXXX")"
   export COPILOT_SESSION_HELPER="$SOURCE_DIR/dot_config/shell/copilot-session.py"
   export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state"
+  # A parent Claude session must not override the fixture catalog or prompt limits.
+  unset COPILOT_CLAUDE_MODEL CLAUDE_CODE_AUTO_COMPACT_WINDOW COPILOT_ASTRA_COMPACT_RATIO
   mkdir -p "$HOME" "$TMP/agents-bin"
   # No launcher test may accidentally start a real authenticated agent.
   export PATH="$TMP/agents-bin:$PATH"
@@ -245,11 +247,11 @@ SH
 
 # --- _copilot_effective_model ---------------------------------------------------
 
-@test "effective_model: falls back to the built-in default" {
+@test "effective_model: fresh state resolves from the catalog" {
   run bash -c "cd '$TMP'; export XDG_STATE_HOME='$TMP/state'; unset COPILOT_CLAUDE_MODEL
-    source '$SHELL_LIB'; _copilot_effective_model"
+    source '$SHELL_LIB'; _copilot_effective_model '{\"data\":[{\"id\":\"gpt-6.3-astra\"}]}'"
   [ "$status" -eq 0 ]
-  [[ "$output" == "gpt-5.6-sol[1m]|built-in default" ]]
+  [[ "$output" == "gpt-6.3-astra|auto (live catalog)" ]]
 }
 
 @test "effective_model: \$COPILOT_CLAUDE_MODEL outranks the state file" {
@@ -261,7 +263,7 @@ SH
   [[ "$output" == "claude-haiku-4-5|\$COPILOT_CLAUDE_MODEL" ]]
 }
 
-@test "effective_model: state file outranks the built-in default" {
+@test "effective_model: state file outranks live auto" {
   mkdir -p "$TMP/state/copilot-proxy"
   printf 'claude-sonnet-5\n' > "$TMP/state/copilot-proxy/model"
   run bash -c "cd '$TMP'; export XDG_STATE_HOME='$TMP/state'; unset COPILOT_CLAUDE_MODEL
@@ -503,7 +505,9 @@ JSON
 
 @test "shared shim lifecycle retains real workers, classifies results and quarantines unknown execution" {
   command -v bun >/dev/null 2>&1 || skip "bun not installed"
-  run bun "$SOURCE_DIR/tests/fixtures/copilot-shim-lifecycle.mjs" "$SOURCE_DIR/dot_config/shell/copilot-throttle-shim.js" "$TMP/lifecycle-metrics"
+  # Keep the mock upstream on loopback even inside a proxied shell.
+  run env NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 \
+    bun "$SOURCE_DIR/tests/fixtures/copilot-shim-lifecycle.mjs" "$SOURCE_DIR/dot_config/shell/copilot-throttle-shim.js" "$TMP/lifecycle-metrics"
   if [ "$status" -ne 0 ]; then printf '%s\n' "$output" >&2; fi
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | tail -n 1 | jq -e '.ok == true and (.scenarios | length == 5) and all(.scenarios[]; .ok == true)'
@@ -2010,14 +2014,14 @@ tier_rank() {
   [ "$output" = "o4" ]
 }
 
-@test "tier ranking: grok outranks Gemini but loses to OpenAI" {
+@test "tier ranking: Gemini outranks grok but loses to OpenAI" {
   run tier_rank _copilot_pick_best_model \
     grok-4.6:versatile gemini-3.8-flash:versatile
   [ "$status" -eq 0 ]
-  [ "$output" = "grok-4.6" ]
+  [ "$output" = "gemini-3.8-flash" ]
 
   run tier_rank _copilot_pick_best_model \
-    grok-4.6:versatile gpt-5.6-sol:powerful
+    grok-4.6:versatile gemini-4-carbon:powerful gpt-5.6-sol:powerful
   [ "$status" -eq 0 ]
   [ "$output" = "gpt-5.6-sol" ]
 }
@@ -2422,6 +2426,66 @@ auto_command() {
     ' auto-regression "$@"
 }
 
+@test "Gemini 4 ranks Carbon, Neon, Hydrogen ahead of Grok without depending on lexical order" {
+  local id models=(gemini-4-carbon gemini-4-neon gemini-4-hydrogen grok-4.7)
+  for id in "${models[@]}"; do
+    run tier_rank _copilot_pick_best_model "${models[@]/%/:versatile}"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$id" ]
+    models=("${models[@]:1}")
+  done
+}
+
+@test "auto resolves each launch; choosing the same ID freezes it until --auto" {
+  local shell
+  for shell in bash zsh; do
+    command -v "$shell" >/dev/null 2>&1 || continue
+    prepare_auto_regression "$shell-launch"
+    printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$AUTO_ROOT/bin/claude"
+    auto_regression_catalog | jq '.data = [.data[1]] | .data[0].id = "gpt-6.1-sol"' > "$AUTO_ROOT/catalog.json"
+    run auto_command "$shell" claude-copilot --no-specstory
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'gpt-6.1-sol[1m]'* ]]
+    auto_regression_catalog | jq '.data[0].id = "gpt-6.3-astra"' > "$AUTO_ROOT/catalog.json"
+    run auto_command "$shell" claude-copilot-once --no-specstory
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'gpt-6.3-astra[1m]'* ]]
+    [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
+    run auto_command "$shell" copilot-model gpt-6.3-astra
+    [ "$status" -eq 0 ]
+    [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = 'gpt-6.3-astra[1m]' ]
+    auto_regression_catalog | jq '.data[0].id = "gpt-6.3-astra" | .data[1].id = "claude-opus-5"' > "$AUTO_ROOT/catalog.json"
+    run auto_command "$shell" copilot-run printenv ANTHROPIC_MODEL
+    [ "$output" = 'gpt-6.3-astra[1m]' ]
+    run auto_command "$shell" copilot-model --auto
+    [ "$status" -eq 0 ]
+    run auto_command "$shell" copilot-run printenv ANTHROPIC_MODEL
+    [ "$output" = 'claude-opus-5[1m]' ]
+    [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
+  done
+}
+
+@test "unresolved auto never erases a manual pin or launches a stale default" {
+  local shell
+  for shell in bash zsh; do
+    command -v "$shell" >/dev/null 2>&1 || continue
+    prepare_auto_regression "$shell-offline" mini
+    printf '%s\n' '{"data":[]}' > "$AUTO_ROOT/catalog.json"
+    run auto_command "$shell" copilot-model --auto
+    [ "$status" -ne 0 ]
+    [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = gpt-5-mini ]
+    prepare_auto_regression "$shell-empty"
+    printf '%s\n' '{"data":[]}' > "$AUTO_ROOT/catalog.json"
+    run auto_command "$shell" copilot-model --current
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'auto (unresolved)'* ]]
+    run auto_command "$shell" claude-copilot --no-specstory
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'no selectable chat model'* ]]
+    [[ "$output" != *'unexpected external command'* ]]
+  done
+}
+
 check_public_auto_recovery() {
   local shell="$1" state
   for state in fresh mini sol fast stale native project; do
@@ -2443,8 +2507,7 @@ check_public_auto_recovery() {
         and $e.UNRELATED == "keep" and .permissions.allow == ["Read"]' \
         "$AUTO_ROOT/proj/.claude/settings.local.json" >/dev/null
     else
-      [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = 'gpt-6-astra[1m]' ]
-      [ "$(wc -l < "$AUTO_ROOT/state/copilot-proxy/model" | tr -d ' ')" = 1 ]
+      [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
       if [ "$state" = native ]; then
         cmp "$AUTO_ROOT/original-settings.json" "$AUTO_ROOT/proj/.claude/settings.local.json"
       else
@@ -2511,7 +2574,8 @@ check_public_auto_recovery() {
       [ "$disabled" = false ] || expected='gpt-5.6-sol[1m]'
       run auto_command "$shell" copilot-model --auto --why
       [ "$status" -eq 0 ]
-      [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = "$expected" ]
+      [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
+      [[ "$output" == *"main   : $expected"* ]]
     done
   done
 }
@@ -2592,11 +2656,20 @@ JSON
   [[ "${lines[0]}" == *"TIER"*"PRICE"*"CTX"*"PLANS"*"STATE"* ]]
   # tier order, newest generation first inside the tier
   [[ "${lines[1]}" == *"gpt-6-astra"*"powerful"*"very_high"*"1000k"*"pro_plus+"* ]]
-  [[ "${lines[1]}" == "->"* ]]
+  [[ "${lines[1]}" == "*->"* ]]  # Fresh auto: current and recommended coincide.
   [[ "${lines[2]}" == *"gpt-5.6-sol"*"powerful"* ]]
   [[ "${lines[3]}" == *"gpt-5.6-luna"*"lightweight"* ]]
   # embeddings are LISTED (diagnostics show everything) but flagged
   [[ "$output" == *"text-embedding-3-small"*"nopick"* ]]
+}
+
+@test "copilot-model --details distinguishes a manual pin from the live recommendation" {
+  prepare_auto_regression pinned-details sol
+  details_catalog > "$AUTO_ROOT/catalog.json"
+  run auto_command bash copilot-model --details
+  [ "$status" -eq 0 ]
+  [[ "${lines[1]}" == "->"*"gpt-6-astra"* ]]
+  [[ "${lines[2]}" == "*"*"gpt-5.6-sol"* ]]
 }
 
 @test "copilot-model --why explains the pick and writes nothing" {
@@ -2610,7 +2683,7 @@ JSON
   [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = "gpt-5.4[1m]" ]
 }
 
-@test "copilot-model --auto --why explains and then writes" {
+@test "copilot-model --auto --why explains and then clears the pin" {
   prepare_auto_regression explain-auto
   details_catalog > "$AUTO_ROOT/catalog.json"
   printf '%s\n' 'gpt-5.4[1m]' > "$AUTO_ROOT/state/copilot-proxy/model"
@@ -2618,7 +2691,7 @@ JSON
   [ "$status" -eq 0 ]
   [[ "$output" == *"copilot-model: --auto reasoning"* ]]
   [[ "$output" != *"dry run, nothing written"* ]]
-  [ "$(cat "$AUTO_ROOT/state/copilot-proxy/model")" = "gpt-6-astra[1m]" ]
+  [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
 }
 
 @test "copilot-model --json passes the catalog through" {

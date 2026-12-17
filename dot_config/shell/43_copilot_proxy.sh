@@ -922,7 +922,7 @@ _copilot_model_state() {
   printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/copilot-proxy/model"
 }
 
-# Resolve the model for env injection: $COPILOT_CLAUDE_MODEL > state file > default.
+# Resolve the model for env injection: $COPILOT_CLAUDE_MODEL > manual state > live auto.
 #
 # Model-id shape matters (verified 2026-07):
 #   - HYPHENATED ids (claude-opus-4-8), not dotted (claude-opus-4.8): Claude
@@ -938,10 +938,9 @@ _copilot_default_model() {
   elif [ -f "$(_copilot_model_state)" ]; then
     command head -n 1 "$(_copilot_model_state)"
   else
-    # Backward-compatible offline fallback. This is NOT an entitlement claim:
-    # both Sol and Astra are currently restricted in the live Copilot catalog;
-    # use `copilot-model --auto` whenever the catalog is reachable.
-    printf '%s' "gpt-5.6-sol[1m]"
+    local snapshot="${1:-}"
+    if [ "$#" -eq 0 ]; then snapshot="$(_copilot_model_catalog 2>/dev/null || true)"; fi
+    _copilot_auto_model "$snapshot"
   fi
 }
 
@@ -1025,7 +1024,7 @@ _copilot_served_models() {
 
 # The model Claude Code would actually send from THIS directory, and where it
 # came from. Mirrors copilot-model's precedence: project pin > $COPILOT_CLAUDE_MODEL
-# > state file > built-in default. Echoes "<model>|<source>" ('|' never occurs in
+# > manual state > live auto. Echoes "<model>|<source>" ('|' never occurs in
 # a model id or a path we emit here).
 _copilot_effective_model() {
   local settings=".claude/settings.local.json" m
@@ -1039,7 +1038,8 @@ _copilot_effective_model() {
   elif [ -f "$(_copilot_model_state)" ]; then
     printf '%s|%s' "$(command head -n 1 "$(_copilot_model_state)")" "state file: $(_copilot_model_state)"
   else
-    printf '%s|%s' "$(_copilot_default_model)" "built-in default"
+    m="$(_copilot_default_model "$@")" || return 1
+    printf '%s|%s' "$m" "auto (live catalog)"
   fi
 }
 
@@ -1662,7 +1662,7 @@ copilot-proxy() {
           _ok "cache" "served Claude list looks healthy"
         fi
 
-        _pin="$(_copilot_effective_model)"
+        _pin="$(_copilot_effective_model)" || _pin="unresolved|auto (unresolved)"
         _model="${_pin%%|*}"; _src="${_pin##*|}"
         if printf '%s\n' "$_served" | command grep -qxF "$_model"; then
           _ok "pinned model" "$_model  ($_src)"
@@ -2055,11 +2055,12 @@ EOF
       _copilot_require_shim || return 1
       local _has_model=0 _arg _bench_model
       for _arg in "$@"; do [ "$_arg" = "--model" ] && _has_model=1; done
-      _bench_model="$(_copilot_default_model)"; _bench_model="${_bench_model%\[1m\]}"
       printf '%s\n' "copilot-proxy: benchmark sends real inference requests and consumes quota." >&2
       if [ "$_has_model" -eq 1 ]; then
         _copilot_metrics_cli bench --base "$(_copilot_shim_base)" "$@"
       else
+        _bench_model="$(_copilot_default_model)" || return 1
+        _bench_model="${_bench_model%\[1m\]}"
         _copilot_metrics_cli bench --base "$(_copilot_shim_base)" --model "$_bench_model" "$@"
       fi
       ;;
@@ -2178,12 +2179,12 @@ _copilot_model_value_is_proxy_only() {
     fi
   fi
 
-  # OpenAI/Gemini ids are custom-provider values, not valid native Anthropic
+  # OpenAI/Gemini/Grok ids are custom-provider values, not valid native Anthropic
   # defaults. Do NOT classify every [1m] suffix as proxy-only: native Claude
   # subscriptions also expose explicit 1M model choices. A Claude id is cleaned
   # only when it exactly matches the proxy state-file pin above.
   case "$value" in
-    gpt-*|gemini-*) return 0 ;;
+    gpt-*|gemini-*|grok-*) return 0 ;;
   esac
   return 1
 }
@@ -2302,16 +2303,21 @@ copilot-run() {
   # could inject different env on the same machine, and only one of them was
   # covered by the drift check.
   local env_json _kv selected_model command_path command_name explicit_model
-  selected_model="$(_copilot_default_model)"
+  local catalog
+  catalog="$(_copilot_model_catalog 2>/dev/null || true)"
   command_path="$1"
   command_name="$(command basename -- "$command_path" 2>/dev/null || printf '%s' "$command_path")"
   if [ "$command_name" = "claude" ]; then
     shift
     explicit_model="$(_copilot_claude_model_arg "$@")"
-    [ -n "$explicit_model" ] && selected_model="$(_copilot_claude_fast_base_model "$explicit_model")"
     set -- "$command_path" "$@"
   fi
-  env_json="$(_copilot_env_json_for_model --live "$selected_model")" || return 1
+  if [ -n "${explicit_model:-}" ]; then
+    selected_model="$(_copilot_claude_fast_base_model "$explicit_model" "$catalog")" || return 1
+  else
+    selected_model="$(_copilot_default_model "$catalog")" || return 1
+  fi
+  env_json="$(_copilot_env_json_for_model --live "$selected_model" "$catalog")" || return 1
   # Prepend each NAME=VALUE as an `env` argument; order is irrelevant to env(1).
   # A here-doc rather than a pipe: the loop MUST run in this shell or every
   # `set --` is discarded with the subshell.
@@ -2720,25 +2726,23 @@ _copilot_claude_model_arg() {
 }
 
 _copilot_claude_fast_base_model() {
-  local explicit="$1" effective catalog profile role
+  local explicit="$1" catalog="$2" effective profile role
   case "$explicit" in
-    '') effective="$(_copilot_effective_model)"; printf '%s' "${effective%%|*}"; return 0 ;;
-    opus|fable|sonnet|haiku|opusplan)
-      effective="$(_copilot_effective_model)"
+    ''|default|opus|fable|sonnet|haiku|opusplan)
+      effective="$(_copilot_effective_model "$catalog")" || return 1
       effective="${effective%%|*}"
-      catalog="$(_copilot_model_catalog 2>/dev/null || true)"
+      if [ -z "$explicit" ] || [ "$explicit" = default ]; then printf '%s' "$effective"; return 0; fi
       profile="$(_copilot_model_profile_json "$effective" "$catalog" 2>/dev/null || true)"
       [ -n "$profile" ] || { printf '%s' "$explicit"; return 0; }
       role="$explicit"; [ "$role" = opusplan ] && role=opus
       printf '%s' "$profile" | jq -r --arg role "$role" '.[$role] // empty'
       ;;
-    default) effective="$(_copilot_effective_model)"; printf '%s' "${effective%%|*}" ;;
     *) printf '%s' "$explicit" ;;
   esac
 }
 
 claude-copilot() {
-  local ss=run fast=0 prepared explicit_model launch_model fast_model env_json
+  local ss=run fast=0 prepared explicit_model launch_model fast_model env_json catalog
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --fast) fast=1; shift ;;
@@ -2777,7 +2781,8 @@ claude-copilot() {
   if ! _copilot_alive; then copilot-proxy start || return 1; fi
   _copilot_require_shim || return 1
   explicit_model="$(printf '%s' "$prepared" | jq -r '.model')"
-  launch_model="$(_copilot_claude_fast_base_model "$explicit_model")" || return 1
+  catalog="$(_copilot_model_catalog 2>/dev/null || true)"
+  launch_model="$(_copilot_claude_fast_base_model "$explicit_model" "$catalog")" || return 1
   if [ "$fast" -eq 1 ]; then
     fast_model="$(_copilot_fast_model_for "$launch_model" 2>/dev/null || true)"
     if [ -n "$fast_model" ]; then
@@ -2788,7 +2793,7 @@ claude-copilot() {
       printf '%s\n' "claude-copilot: --fast unavailable for $launch_model; using the standard model." >&2
     fi
   fi
-  env_json="$(_copilot_env_json_for_model --live "$launch_model")" || return 1
+  env_json="$(_copilot_env_json_for_model --live "$launch_model" "$catalog")" || return 1
   _copilot_session launch claude "$ss" "$prepared" "$env_json"
 }
 
@@ -2859,7 +2864,10 @@ _copilot_env_json_for_model() {
 }
 
 _copilot_env_json() {
-  _copilot_env_json_for_model "$(_copilot_default_model)"
+  local catalog selected
+  catalog="$(_copilot_model_catalog 2>/dev/null || true)"
+  selected="$(_copilot_default_model "$catalog")" || return 1
+  _copilot_env_json_for_model "$selected" "$catalog"
 }
 
 # Pin THIS project to the Copilot proxy via ./.claude/settings.local.json —
@@ -3374,6 +3382,19 @@ _copilot_pick_best_model() {
   c="$(printf '%s\n' "$models" | command grep -E '^(gpt-|o[0-9])' | command sort -V | command tail -1)"
   if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
 
+  # A newer high-tier generation can still beat the Gemini 4 preferences.
+  tier="$(_copilot_tier_prepass '^gemini-' "$rows" "$models" \
+    gemini-4-carbon gemini-4-neon gemini-4-hydrogen || true)"
+  if [ -n "$tier" ]; then printf '%s' "$tier"; return 0; fi
+  if _copilot_first_served "$models" gemini-4-carbon gemini-4-neon gemini-4-hydrogen; then return 0; fi
+  tier="$(_copilot_tier_best_complete '^gemini-' "$rows" "$models" 2>/dev/null || true)"
+  if [ -n "$tier" ]; then printf '%s' "$tier"; return 0; fi
+  c="$(printf '%s\n' "$models" | command grep -E '^gemini-' | command grep -viE 'flash' \
+        | command sort -V | command tail -1)"
+  if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
+  c="$(printf '%s\n' "$models" | command grep -E '^gemini-' | command sort -V | command tail -1)"
+  if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
+
   # xAI. No allowlist on purpose — grok bumps versions faster than we can track,
   # and the tier rows already rank it correctly when the catalog is available.
   tier="$(_copilot_tier_best_complete '^grok-' "$rows" "$models" || true)"
@@ -3382,14 +3403,6 @@ _copilot_pick_best_model() {
         | _copilot_latest_model)"
   if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
   c="$(printf '%s\n' "$models" | command grep -E '^grok-' | _copilot_latest_model)"
-  if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
-
-  tier="$(_copilot_tier_best_complete '^gemini-' "$rows" "$models" 2>/dev/null || true)"
-  if [ -n "$tier" ]; then printf '%s' "$tier"; return 0; fi
-  c="$(printf '%s\n' "$models" | command grep -E '^gemini-' | command grep -viE 'flash' \
-        | command sort -V | command tail -1)"
-  if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
-  c="$(printf '%s\n' "$models" | command grep -E '^gemini-' | command sort -V | command tail -1)"
   if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
 
   # Any remaining vendor (for example MAI) still gets its catalog tier before
@@ -3409,9 +3422,10 @@ _copilot_pick_best_model() {
 # falling back to the selected main rather than an unserved hard-coded id.
 _copilot_model_profile_json() {
   command -v jq >/dev/null 2>&1 || return 1
-  local selected="${1:-$(_copilot_default_model)}" catalog="${2:-}" models raw main
+  local selected="${1:-}" catalog="${2:-}" models raw main
   local fable_raw opus_raw sonnet_raw haiku_raw grok_rows
   if [ "$#" -lt 2 ]; then catalog="$(_copilot_model_catalog 2>/dev/null || true)"; fi
+  if [ -z "$selected" ]; then selected="$(_copilot_default_model "$catalog")" || return 1; fi
   # Derived role models go through the picker predicate (Windows parity with
   # Get-CopilotModelProfile); an explicitly named model is still honoured above.
   if [ -n "$catalog" ]; then
@@ -3493,9 +3507,9 @@ _copilot_print_model_profile() {
 #   - otherwise → global state file (~/.local/state/copilot-proxy/model), which
 #     claude-copilot / copilot-run / the next `copilot-here on` pick up.
 # Example:
-#   copilot-model opus-5           # fuzzy → claude-opus-5 (the default; opus-4-8 etc. work too)
+#   copilot-model opus-5           # fuzzy → claude-opus-5 (opus-4-8 etc. work too)
 #   copilot-model 'opus-5[1m]'     # same + 1M-context hint for Claude Code
-#   copilot-model --auto           # tier-aware Claude > OpenAI > grok > Gemini
+#   copilot-model --auto           # tier-aware Claude > OpenAI > Gemini > grok
 #   copilot-model -l               # list available (live from proxy)
 #   copilot-model -c               # print current (+ where it came from)
 # Detailed listing for copilot-model. `-l` stays the bare-id, pipeable form
@@ -3572,6 +3586,28 @@ _copilot_model_details() {
   done
 }
 
+# A missing state file means live auto. Never write a winner back to it:
+# a stored ID is an explicit pin, including files from older installations.
+_copilot_auto_model() {
+  local catalog="$1" explain="${2:-}" selectable pick
+  if [ -z "$catalog" ] || ! printf '%s' "$catalog" | _copilot_catalog_valid; then
+    printf '%s\n' 'copilot-model: --auto needs a reachable proxy and valid /v1/models catalog' >&2
+    return 1
+  fi
+  selectable="$(printf '%s' "$catalog" | _copilot_auto_candidate_ids)" || return 1
+  if [ -z "$selectable" ]; then
+    printf '%s\n' 'copilot-model: --auto found no selectable chat model in the live catalog' >&2
+    return 1
+  fi
+  if [ -n "$explain" ]; then
+    printf '  catalog      : %s models, %s selectable\n' \
+      "$(printf '%s' "$catalog" | _copilot_catalog_ids | command wc -l | command tr -d ' ')" \
+      "$(printf '%s\n' "$selectable" | command wc -l | command tr -d ' ')" >&2
+  fi
+  pick="$(printf '%s\n' "$selectable" | COPILOT_MODEL_EXPLAIN="$explain" _copilot_pick_best_model "$catalog")" || return 1
+  _copilot_model_for_claude "$pick" "$catalog"
+}
+
 copilot-model() {
   if [ -n "$ZSH_VERSION" ]; then
     emulate -L zsh
@@ -3615,14 +3651,11 @@ copilot-model() {
     if [ "$target" = "local" ]; then
       jq -r '.env.ANTHROPIC_MODEL // "(unset)"' "$settings"
     else
-      _copilot_default_model
+      _copilot_default_model "$catalog"
     fi
   }
 
-  local arg="${1:-}" explain_auto=0
-  # `--why` alone is a dry run; after `--auto` it explains the same decision
-  # and then falls through to the normal write path.
-  [ "$arg" = "--auto" ] && [ "${2:-}" = "--why" ] && explain_auto=1
+  local arg="${1:-}" explain_auto=''
   case "$arg" in
     -l|--list)
       catalog="$(_copilot_model_catalog 2>/dev/null || true)"
@@ -3646,32 +3679,11 @@ copilot-model() {
       printf '%s' "$catalog" | jq . || return 1
       return 0 ;;
     --why)
-      # Dry run: explain what --auto WOULD pick, write nothing.
       catalog="$(_copilot_model_catalog 2>/dev/null || true)"
-      if [ -z "$catalog" ] || ! printf '%s' "$catalog" | _copilot_catalog_valid; then
-        printf '%s\n' "copilot-model: --why needs a reachable proxy and valid JSON catalog" >&2
-        return 1
-      fi
-      local _why_sel _why_pick
-      _why_sel="$(printf '%s' "$catalog" | _copilot_auto_candidate_ids)"
-      if [ -z "$_why_sel" ]; then
-        printf '%s\n' "copilot-model: --why found no selectable chat model in the live catalog" >&2
-        return 1
-      fi
-      printf '%s\n' "copilot-model: --auto reasoning (dry run, nothing written)" >&2
-      printf '  catalog      : %s models, %s selectable\n' \
-        "$(printf '%s' "$catalog" | _copilot_catalog_ids | command wc -l | command tr -d ' ')" \
-        "$(printf '%s\n' "$_why_sel" | command wc -l | command tr -d ' ')" >&2
-      _why_pick="$(printf '%s\n' "$_why_sel" \
-        | COPILOT_MODEL_EXPLAIN=1 _copilot_pick_best_model "$catalog")" || {
-        printf '%s\n' "copilot-model: --why could not pick a model" >&2
-        return 1
-      }
-      [ -n "$_why_pick" ] || {
-        printf '%s\n' "copilot-model: --why could not pick a model" >&2
-        return 1
-      }
-      printf '  -> %s\n' "$(_copilot_model_for_claude "$_why_pick" "$catalog")" >&2
+      local why_pick
+      printf '%s\n' 'copilot-model: --auto reasoning (dry run, nothing written)' >&2
+      why_pick="$(_copilot_auto_model "$catalog" 1)" || return 1
+      printf '  -> %s\n' "$why_pick" >&2
       return 0 ;;
     -c|--current)
       if [ "$target" = "local" ]; then
@@ -3688,10 +3700,16 @@ copilot-model() {
         printf '  compact: %s\n' "$(jq -r '.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW // "unverified"' "$settings")"
       else
         catalog="$(_copilot_model_catalog 2>/dev/null || true)"
-        printf 'model profile (global main: %s)\n' "$statef"
-        _copilot_print_model_profile "$(_copilot_model_profile_json "$(_copilot_model_current)" "$catalog")"
-        local current_compact=''
-        current_compact="$(_copilot_claude_compact_window "$(_copilot_model_current)" "$catalog" 2>/dev/null || true)"
+        local current_model current_compact='' mode=auto
+        if [ -n "${COPILOT_CLAUDE_MODEL:-}" ]; then mode='override: $COPILOT_CLAUDE_MODEL'
+        elif [ -f "$statef" ]; then mode="pinned: $statef"; fi
+        current_model="$(_copilot_model_current)" || {
+          printf '%s\n' 'model profile (global: auto (unresolved))'
+          return 1
+        }
+        printf 'model profile (global: %s)\n' "$mode"
+        _copilot_print_model_profile "$(_copilot_model_profile_json "$current_model" "$catalog")"
+        current_compact="$(_copilot_claude_compact_window "$current_model" "$catalog" 2>/dev/null || true)"
         printf '  compact: %s\n' "${current_compact:-unverified}"
       fi
       return 0 ;;
@@ -3701,9 +3719,9 @@ copilot-model() {
       printf '%s\n' "  -L      the same list with tier/price/context/plan metadata"
       printf '%s\n' "  --json  raw /v1/models from the proxy"
       printf '%s\n' "  --why   explain what --auto would pick, without writing"
-      printf '%s\n' "  --auto  pick best from the live served list, ranked by capability tier"
-      printf '%s\n' "          (powerful > versatile > lightweight, newest generation first),"
-      printf '%s\n' "          vendor order Claude > OpenAI > grok > Gemini. A curated"
+      printf '%s\n' "  --auto  reselect at every launch (in a pinned project: refresh once)"
+      printf '%s\n' "          from live models by capability tier and generation;"
+      printf '%s\n' "          vendor order Claude > OpenAI > Gemini > grok. A curated"
       printf '%s\n' "          per-vendor allowlist overrides the tier ranking."
       printf '%s\n' "  Writes ./.claude/settings.local.json when copilot-here is on,"
       printf '%s\n' "  else the global state file used by claude-copilot / copilot-run."
@@ -3715,47 +3733,20 @@ copilot-model() {
   fi
 
   catalog="$(_copilot_model_catalog 2>/dev/null || true)"
-  local models want resolved selectable
+  local models want resolved
   models="$(_copilot_model_list 2>/dev/null)"
 
-  # --auto requires the live catalog. Never silently choose a static Claude id
-  # while the proxy is down: that recreates the stale model_not_supported pin.
-  # Use when a sticky pin (e.g. gemini from a Claude-less geo day) is stale, or
-  # when Anthropic is filtered out and you want the best Codex/GPT instead.
   if [ "$arg" = "--auto" ] || [ "$arg" = "-a" ]; then
-    if [ -z "$catalog" ] || ! printf '%s' "$catalog" | _copilot_catalog_valid; then
-      printf '%s\n' "copilot-model: --auto needs a reachable proxy and valid /v1/models catalog" >&2
-      return 1
+    if [ "${2:-}" = --why ]; then
+      explain_auto=1
+      printf '%s\n' 'copilot-model: --auto reasoning' >&2
     fi
-    # Only the AUTOMATIC pick is filtered — a disabled / picker-hidden /
-    # embeddings id must never be persisted into a pin the gateway then
-    # rejects. `-l`, `-L`, `--json` and naming a model by hand still see
-    # everything. Mirrors Get-CopilotSelectableModelIds on the Windows side.
-    selectable="$(printf '%s' "$catalog" | _copilot_auto_candidate_ids)"
-    if [ -z "$selectable" ]; then
-      printf '%s\n' "copilot-model: --auto found no selectable chat model in the live catalog" >&2
-      return 1
-    fi
-    if [ "$explain_auto" -eq 1 ]; then
-      printf '%s\n' "copilot-model: --auto reasoning" >&2
-      printf '  catalog      : %s models, %s selectable\n' \
-        "$(printf '%s' "$catalog" | _copilot_catalog_ids | command wc -l | command tr -d ' ')" \
-        "$(printf '%s\n' "$selectable" | command wc -l | command tr -d ' ')" >&2
-      resolved="$(printf '%s\n' "$selectable" \
-        | COPILOT_MODEL_EXPLAIN=1 _copilot_pick_best_model "$catalog")"
-    else
-      resolved="$(printf '%s\n' "$selectable" | _copilot_pick_best_model "$catalog")"
-    fi
-    [ -n "$resolved" ] || {
-      printf '%s\n' "copilot-model: --auto could not pick a model" >&2
-      return 1
-    }
-    resolved="$(_copilot_model_for_claude "$resolved" "$catalog")"
+    resolved="$(_copilot_auto_model "$catalog" "$explain_auto")" || return 1
     case "$resolved" in
       claude-*) printf '%s\n' "copilot-model: --auto → $resolved  (Claude preferred)" >&2 ;;
       gpt-*|*codex*|o[0-9]*) printf '%s\n' "copilot-model: --auto → $resolved  (no Claude; capability-ranked OpenAI)" >&2 ;;
-      grok-*) printf '%s\n' "copilot-model: --auto → $resolved  (no Claude/OpenAI; best grok)" >&2 ;;
-      gemini-*) printf '%s\n' "copilot-model: --auto → $resolved  (no Claude/OpenAI/grok; best Gemini)" >&2 ;;
+      grok-*) printf '%s\n' "copilot-model: --auto → $resolved  (no Claude/OpenAI/Gemini; best grok)" >&2 ;;
+      gemini-*) printf '%s\n' "copilot-model: --auto → $resolved  (no Claude/OpenAI; best Gemini)" >&2 ;;
       *) printf '%s\n' "copilot-model: --auto → $resolved" >&2 ;;
     esac
     # $resolved already set — fall through to the write path below
@@ -3813,10 +3804,12 @@ copilot-model() {
     return 1
   fi
 
-  local old; old="$(_copilot_model_current)"
-  if [ "$old" = "$resolved" ] && [ "$target" = "state" ]; then
-    printf '%s\n' "copilot-model: already using $resolved (no change)"
-    return 0
+  local old
+  if [ "$target" = local ]; then
+    old="$(_copilot_model_current)" || return 1
+  else
+    old=auto
+    if [ -f "$statef" ]; then old="$(command head -n 1 "$statef")" || return 1; fi
   fi
 
   if [ "$target" = "local" ]; then
@@ -3868,10 +3861,19 @@ copilot-model() {
       return 1
     fi
   else
-    command mkdir -p "$(command dirname "$statef")"
-    printf '%s\n' "$resolved" >"$statef"
-    printf '%s\n' "copilot-model: $old -> $resolved  (global: $statef)"
+    if [ "$arg" = --auto ] || [ "$arg" = -a ]; then
+      command rm -f -- "$statef" || return 1
+      printf 'copilot-model: %s -> auto (global; reselect on each launch)\n' "$old"
+    else
+      command mkdir -p "$(command dirname "$statef")" || return 1
+      printf '%s\n' "$resolved" >"$statef" || return 1
+      printf 'copilot-model: %s -> %s (global pin: %s)\n' "$old" "$resolved" "$statef"
+    fi
     _copilot_print_model_profile "$(_copilot_model_profile_json "$resolved" "$catalog")"
-    printf '%s\n' "  applies to the next claude-copilot / copilot-run / copilot-here on"
+    if [ -n "${COPILOT_CLAUDE_MODEL:-}" ]; then
+      printf '%s\n' '  overridden by $COPILOT_CLAUDE_MODEL until unset'
+    else
+      printf '%s\n' '  applies to the next claude-copilot / copilot-run / copilot-here on'
+    fi
   fi
 }

@@ -434,7 +434,7 @@ def model_guard():
     def proxy_only(value):
         if not isinstance(value, str) or not value:
             return False
-        if value.startswith(("gpt-", "gemini-")):
+        if value.startswith(("gpt-", "gemini-", "grok-")):
             return True
         state = state_dir() / "model"
         pinned = state.read_text().splitlines()[0] if state.exists() and state.stat().st_size else ""

@@ -35,7 +35,7 @@ fork（npm `@jeffreycao/copilot-api`）。
 ```sh
 copilot-proxy auth      # 一次性：GitHub 裝置登入 (device login)（儲存 ghu_ token）
 copilot-proxy start
-copilot-model --auto    # 有 Claude 就用 Claude，否則按 Sol/Terra/Luna 角色配置
+copilot-model --auto    # 在沒有專案 pin 的目錄啟用全域 auto，每次啟動重選
 
 claude-copilot-once     # 單次 CLI 設定；自動啟動 proxy
 claude-copilot --fast   # 同上；catalog 有 fast sibling 時改走該模型
@@ -454,13 +454,25 @@ Codex 0.156.1 實際啟動會忽略 project-local `model_provider`／`model_prov
 
 ### `copilot-model [<id>|-l|-L|-c|--auto|--why|--json]`
 
-切換釘選的 Copilot 模型。需要 `jq`。寫入目標 —— 永遠不是會 commit 的
-`.claude/settings.json`：
+**新安裝預設使用 auto。** 除非有覆寫或 pin，`claude-copilot`（含 `-once`）和
+`copilot-run` 每次啟動都會從 live catalog 選模型，session 期間不會自行切換。
+Claude Code 的 `/model` 不會改變 proxy 模式：下次啟動時 launcher 會重新設定
+`ANTHROPIC_MODEL`。`copilot-model` 需要 `jq`。
 
-- 目前專案的 `copilot-here` 是 ON → 編輯 `./.claude/settings.local.json`。
-- 否則 → 寫入全域狀態檔 `~/.local/state/copilot-proxy/model`，由
-  `claude-copilot`、`copilot-run` 與下一次 `copilot-here on` 讀取。
-  （`$COPILOT_CLAUDE_MODEL` 可覆寫狀態檔；最終預設是 `gpt-5.6-sol[1m]`。）
+- **全域**：在未啟用 `copilot-here` 的目錄，`copilot-model <id>` 或 `fzf` 選擇會把 ID
+  固定在 `${XDG_STATE_HOME:-$HOME/.local/state}/copilot-proxy/model`，即使選到與
+  auto 相同的模型也一樣。`$COPILOT_CLAUDE_MODEL` 優先於此檔案。
+  `copilot-model --auto` 先確認有可用的模型，再移除 pin，不儲存這次選出的 ID。
+  沒有這個檔案就代表 auto。
+- **從舊版升級**：原本的單行 ID 一律保留為 pin，包含舊版 `--auto` 一次選出的結果。
+  重新載入 shell fragment 後，請**在沒有專案 pin 的目錄**執行一次 `copilot-model --auto`
+  啟用持續選模，再用 `copilot-model --current` 確認。
+- **專案**：`copilot-here on` 會把當下的完整 profile 存入 `./.claude/settings.local.json`，
+  不會寫入納入版本控制的 `.claude/settings.json`。此時 `copilot-model --auto` 只刷新
+  專案快照，手選也只影響這個專案。`copilot-here off` 會還原原本的專案設定，
+  讓全域選擇再次生效。
+- **沒有可用模型**：auto 會報錯，不會改用離線預設值。`--auto` 失敗時會保留原本的 pin。
+  如果無法解析 auto，`--current` 會顯示 `auto (unresolved)`。
 
 行為：
 
@@ -475,7 +487,9 @@ Codex 0.156.1 實際啟動會忽略 project-local `model_provider`／`model_prov
 - 會對照即時的代理 `/v1/models` 驗證（離線時仍提供靜態 discovery 清單供手動選擇）；
   打錯字與不明確的前綴會被拒絕，`--auto` 絕不從離線清單寫入 pin。
 - `--auto` / `-a` 必須讀到 live catalog。先排除 policy-disabled、picker-hidden、
-  embedding-only 與 `-fast` entries，再依 vendor 順序 Claude > OpenAI > grok > Gemini。
+  embedding-only 與 `-fast` entries，再依 **Claude > OpenAI > Gemini > Grok > 其他供應商** 排序。
+  Gemini 4 同代可用模型偏好 **Carbon > Neon > Hydrogen**。這是 launcher 的選模偏好，
+  不代表 catalog 一定提供這些模型。
   同一 vendor 讀 Copilot 的 `model_picker_category`（`powerful > versatile > lightweight`），
   只在勝出的 tier 內比較世代。已知 id 與同世代 sibling 仍由 curated allowlist 決定；
   未知但更新世代的旗艦可以不等 dotfiles 更新就勝出。舊 proxy 沒有 category metadata
@@ -489,28 +503,21 @@ Codex 0.156.1 實際啟動會忽略 project-local `model_provider`／`model_prov
   [2026-09-22 宣布 GPT-6 Sol 與 Luna 上線](https://github.blog/changelog/2026-09-22-openais-gpt-6-sol-and-gpt-6-luna-now-available/)。
   Terra 仍為 `gpt-5.6-terra`；較低 role 的 Luna 從 selectable live entries 優先選
   `gpt-6-luna`，再退到 `gpt-5.6-luna`。
-  向後相容的離線預設仍是 `gpt-5.6-sol[1m]`，不代表 entitlement 保證。
   `copilot-model -L` 與 `--json` 提供 live plan／policy metadata，但
   `billing.restricted_to` 不能證明目前 billing target 的存取資格；若後續被 entitlement
   拒絕，仍需手動改選其他 served model。下方 context／compact 數值是
   **2026-09-23 live gateway snapshot**，不是對所有帳號寫死的保證。
-- 無參數 → `fzf` 選單；`-c` 印出 main 來源與完整 role profile。`-l` 是可 pipe 的裸 id
+- 無參數 → `fzf` 選單；`-c` / `--current` 顯示模式、來源、main 與完整 role profile。`-l` 是可 pipe 的裸 id
   清單；`-L` / `--details` 顯示 live tier、price category、context/output limits、reasoning
   範圍、fast sibling、可用方案與 picker state；`*` 是目前模型，`->` 是具權威性的
   auto pick。Rows 為方便比較而按 tier／generation 分組，顯示順序不取代 vendor／allowlist policy。
-- `--why` 只解釋而不寫入；`--auto --why` 先解釋再寫入。`--json` 原樣輸出 live
+- `--why` 只解釋而不寫入；`--auto --why` 先解釋再套用。`--json` 原樣輸出 live
   `/v1/models`。它與 shim 的 `/_shim/fast-routing`、以及 Codex 專用的磁碟檔
   `~/.cache/copilot-proxy/codex-models/` 內 provider 專用 catalog 是三種不同資料。
 - 目前 OpenAI profile：Main/Fable/Opus = Astra（或手動指定的 main）、Sonnet = Terra、
   Haiku/background = GPT-6 Luna（再退到 GPT-5.6 Luna）。缺少某層時退回 main，不會寫入未 served 的 id。Grok 不維護
   靜態版本 allowlist；使用其最高 tier 中最新的 served model。
-- global state 仍是向後相容的單行 main id；wrapper 在啟動時依 live catalog 產生角色
-  profile。Local pin 會寫入完整角色組。切換後只需重開 Claude Code，不用重啟 proxy。
-
-若舊版 auto 在已有旗艦的 catalog 下仍存入 `gpt-5-mini`，部署並 reload 修正後的
-shell fragment，再執行一次 `copilot-model --auto` 即可重新選擇。不必刪除 state file 或
-project settings：舊模型不再限制新的候選。`--why` 可以不寫入地預覽同一個選擇；
-真正的 entitlement 拒絕仍由 gateway 負責。
+- wrapper 注入環境變數時會產生角色 profile。下次啟動就會生效，不必重啟 proxy。
 
 建議順序：
 
@@ -518,7 +525,7 @@ project settings：舊模型不再限制新的候選。`--why` 可以不寫入�
 copilot-proxy start
 copilot-model --why        # 解釋自動選擇，不寫入
 copilot-model -L            # 查看 live tier／price／context／plan metadata
-copilot-model --auto        # 儲存 main／更新目前 project pin
+copilot-model --auto        # 啟用全域 auto（有專案 pin 時只刷新專案快照）
 copilot-model -c            # 檢查完整角色組
 # 明確選擇：copilot-model gpt-6-sol；codex-copilot -m gpt-6-luna
 copilot-here on             # 黏著本專案，或改用 claude-copilot-once

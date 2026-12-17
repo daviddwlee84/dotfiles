@@ -156,6 +156,8 @@ claude-copilot-once "$@"
         settings.parent.mkdir()
         for initial, picked, expected in (({}, "gpt-test", None),
                                          ({"model": "sonnet"}, "gpt-test", "sonnet"),
+                                         ({"model": "sonnet"}, "grok-4.7", "sonnet"),
+                                         ({"model": "sonnet"}, "claude-opus-5", "claude-opus-5"),
                                          ({"model": "sonnet"}, "opus", "opus")):
             settings.write_text(json.dumps(initial))
             result = self.shell_launch("bash", ["--no-specstory"], MODEL_PICK=picked, AGENT_RC="7")

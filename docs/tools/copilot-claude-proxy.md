@@ -40,7 +40,7 @@ Both packages share the same token file
 ```sh
 copilot-proxy auth      # one-time: GitHub device login (stores a ghu_ token)
 copilot-proxy start
-copilot-model --auto    # best live main + role profile, independent of previous state
+copilot-model --auto    # enable per-launch auto outside a pinned project
 
 claude-copilot-once     # single-session CLI settings; auto-starts the proxy
 claude-copilot-once --fast  # live-catalog fast sibling, session only
@@ -658,15 +658,28 @@ An explicit **persistent** Claude project pin. Plain `claude` and
 
 ### `copilot-model [<id>|-l|-L|-c|--auto|--why|--json]`
 
-Switches the pinned Copilot model. Requires `jq`. Write target — never the
-committed `.claude/settings.json`:
+**Auto is the default on a fresh install.** `claude-copilot` (including
+`-once`) and `copilot-run` select from the live catalog on every launch unless
+overridden or pinned. The choice stays fixed for the session. Claude Code's
+`/model` does not change the proxy's mode: the launcher sets `ANTHROPIC_MODEL`
+again on the next launch. `copilot-model` requires `jq`.
 
-- `copilot-here` is ON in the current project → edits
-  `./.claude/settings.local.json`.
-- otherwise → writes the global state file
-  `~/.local/state/copilot-proxy/model`, which `claude-copilot`, `copilot-run`
-  and the next `copilot-here on` pick up. (`$COPILOT_CLAUDE_MODEL` overrides
-  the state file; final fallback is `gpt-5.6-sol[1m]`.)
+- **Global:** Outside a `copilot-here` project, `copilot-model <id>` or an
+  `fzf` selection pins that ID in `${XDG_STATE_HOME:-$HOME/.local/state}/copilot-proxy/model`,
+  even if it matches today's automatic pick. `$COPILOT_CLAUDE_MODEL` takes
+  precedence over that file. `copilot-model --auto` validates the live selection,
+  then removes the pin without saving the winner. No file means auto.
+- **Upgrading:** Old one-line IDs stay pinned, including results saved by the
+  old one-shot `--auto`. Reload the shell fragment and run `copilot-model --auto`
+  once **outside a pinned project** to opt in. Check `copilot-model --current`.
+- **Project:** `copilot-here on` saves a concrete profile in
+  `./.claude/settings.local.json`, never the committed `.claude/settings.json`.
+  While active, `copilot-model --auto` refreshes only that snapshot; a manual
+  choice also affects only this project. `copilot-here off` restores the prior
+  project settings and lets the global choice apply again.
+- **No eligible live model:** Auto fails instead of guessing an offline model.
+  A failed `--auto` leaves existing pins intact. `--current` reports
+  `auto (unresolved)` if it cannot resolve an automatic choice.
 
 Behavior:
 
@@ -685,7 +698,9 @@ Behavior:
   rejected. `--auto` never writes from that offline list.
 - `--auto` / `-a` requires a live catalog. It rejects policy-disabled,
   picker-hidden, embedding-only, and `-fast` entries, then follows the vendor
-  order Claude > OpenAI > grok > Gemini. Inside a vendor it reads Copilot's
+  order **Claude > OpenAI > Gemini > Grok > other providers**. Among eligible
+  Gemini 4 siblings the preference is **Carbon > Neon > Hydrogen**. These are
+  launcher preferences, not availability guarantees. Inside a vendor it reads Copilot's
   `model_picker_category` (`powerful > versatile > lightweight`) and compares
   generations only inside the winning tier. A curated per-vendor allowlist wins
   on known ids and same-generation siblings; an unknown newer flagship can win
@@ -702,20 +717,19 @@ Behavior:
   GitHub [announced GPT-6 Sol and Luna on 2026-09-22](https://github.blog/changelog/2026-09-22-openais-gpt-6-sol-and-gpt-6-luna-now-available/).
   Terra remains `gpt-5.6-terra`; lower-role Luna prefers `gpt-6-luna`, then
   `gpt-5.6-luna`, from the selectable live entries.
-  The backward-compatible offline default remains `gpt-5.6-sol[1m]`; it is not an
-  entitlement guarantee. `copilot-model -L` and `--json` show live plan/policy
+  `copilot-model -L` and `--json` show live plan/policy
   metadata, but `billing.restricted_to` does not prove the active billing target's
   access. A later entitlement rejection still requires choosing another served
   model manually. Context and compact values below are a **2026-09-23 live gateway
   snapshot**, not hard-coded promises for every account.
-- No argument → `fzf` picker. `-c` prints the main model, source layer, and
-  complete role profile. `-l` is the pipeable bare-id list; `-L` / `--details`
+- No argument → `fzf` picker. `-c` / `--current` shows the mode, source,
+  main model, and complete role profile. `-l` is the pipeable bare-id list; `-L` / `--details`
   shows the live tier, price category, context/output limits, reasoning range,
   fast sibling, eligible plan, and picker state. `*` marks the current model and
   `->` the authoritative automatic pick. Rows are grouped by tier/generation for
   comparison; their display order does not replace vendor/allowlist policy.
 - `--why` performs a dry-run explanation without writing; `--auto --why` emits
-  the explanation and then writes. `--json` returns the raw live `/v1/models`
+  the explanation and then applies the selection. `--json` returns the raw live `/v1/models`
   payload. That HTTP catalog is distinct from the shim's `/_shim/fast-routing`
   endpoint and from Codex's generated on-disk
   provider-derived catalog under `~/.cache/copilot-proxy/codex-models/`.
@@ -724,15 +738,8 @@ Behavior:
   Haiku/background = GPT-6 Luna (then GPT-5.6 Luna). Missing tiers fall back to the selected main, never
   an unserved hard-coded id. Grok has no static version allowlist; the newest
   served model in its highest reported tier wins.
-- The global state file stays a backward-compatible one-line main id; wrappers
-  derive the live role profile when they inject env. Changes take effect on the
-  next `claude` launch and do **not** require restarting the proxy.
-
-If an older auto-selection saved `gpt-5-mini` despite available flagships, deploy
-and reload the corrected shell fragment, then run `copilot-model --auto` again.
-There is no need to delete the state file or project settings: the old selection
-is no longer used to restrict new candidates. `--why` previews the same decision
-without writing; actual entitlement rejections remain the gateway's responsibility.
+- Wrappers derive the role profile when injecting env. Changes take effect on
+  the next launch and do **not** require restarting the proxy.
 
 Recommended sequence:
 
@@ -740,7 +747,7 @@ Recommended sequence:
 copilot-proxy start
 copilot-model --why        # explain the automatic pick; write nothing
 copilot-model -L            # inspect live tier/price/context/plan metadata
-copilot-model --auto        # save the main model / refresh a live project pin
+copilot-model --auto        # enable global auto (in a pinned project: refresh its snapshot)
 copilot-model -c            # inspect main + Fable/Opus/Sonnet/Haiku
 # Explicit alternatives: copilot-model gpt-6-sol; codex-copilot -m gpt-6-luna
 copilot-here on             # sticky project, or use claude-copilot-once

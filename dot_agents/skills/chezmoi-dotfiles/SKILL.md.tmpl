@@ -1,6 +1,6 @@
 ---
 name: chezmoi-dotfiles
-description: Operate and navigate THIS machine's chezmoi-managed dotfiles from any directory. Use when the user asks how to apply/edit/diff dotfile changes, where a config or custom tool lives, how a keybinding/keymap works (tmux, shell, fzf), what custom in-house CLIs exist (fleet, mlf, pqsum, x, mi-router, …), what Television (tv) channels are available, which tools/features are installed on this host, or how to use chezmoi / ansible / just in this repo. Most detail lives in the repo's docs/, reachable via `chezmoi source-path`.
+description: Operate and navigate THIS machine's chezmoi-managed dotfiles from any directory. Use when the user asks how to apply/edit/diff dotfile changes, where a config or custom tool lives, how a keybinding/keymap works (tmux, shell, fzf), what custom in-house CLIs exist (fleet, mlf, pqsum, x, mi-router, …), what Television (tv) channels are available, which tools/features are installed on this host, or how to use chezmoi / ansible / just in this repo. Includes superproject editing.
 ---
 <!-- managed-by: chezmoi-dotfiles (chezmoi source: dot_agents/skills/chezmoi-dotfiles/SKILL.md.tmpl) — do not hand-edit the deployed copy; it re-renders on every `chezmoi apply`. -->
 
@@ -14,18 +14,26 @@ selected at init.
 
 ## Orientation (read this first)
 
-- **Repo root**: `chezmoi source-path` (no args) prints the source dir. Work there
-  to edit: `cd "$(chezmoi source-path)"`.
-- **Source path of one file**: `chezmoi source-path ~/.config/foo/bar` → the
-  managed source file for that target.
-- **`docs/**` is NOT deployed to `$HOME`** (it's chezmoi-ignored). Read detail via
-  `"$(chezmoi source-path)/docs/..."`. A *subset* is deployed to `~/.config/docs/`
-  (e.g. keybindings, cli-tools) for runtime helpers.
-- **Read the contract before editing**: `"$(chezmoi source-path)/CLAUDE.md"` holds
-  Hard invariants and cross-file maintenance rules. Honor them.
+- **Host lookup or standalone work:** `chezmoi source-path` names this host's
+  deployment source. `chezmoi source-path ~/.config/foo/bar` maps one target.
+  Use that clone for standalone edits when it is the intended checkout.
+- **Superproject development:** the deployment clone may be separate. Read the
+  repo map and child instructions; follow `superproject-workspace`. Reuse the
+  task's child worktree or open one from the nearest superproject's main checkout,
+  not from a worktree of the parent. For a cross-platform task in a nested
+  `dotfiles-all`, specify the inner root explicitly there:
+  `just sub-task open NAME dotfiles dotfiles-windows --root "$PWD"`.
+- Read `CLAUDE.md` and `docs/` in the **chosen checkout**. `docs/` is not
+  deployed except for a subset under `~/.config/docs/` for runtime helpers.
 - This host: profile `{{ dig "profile" "" . }}`, OS `{{ .chezmoi.os }}`/`{{ .chezmoi.arch }}`, primary shell `{{ dig "primaryShell" "zsh" . }}`.
 
 ## chezmoi essentials
+
+The bare commands below use the deployment source even from a different
+worktree. Preview a task with `chezmoi --source "$worktree" diff` (absolute
+child path). Use that same `--source` for `edit`, `add`, `re-add` and any
+requested `apply`. A later apply from the deployment clone can undo worktree-only
+changes until that clone is updated.
 
 ```bash
 chezmoi diff                 # preview changes (also: just chezmoi-diff)
@@ -176,6 +184,9 @@ binaries; generated Bash/Zsh completions follow successful changes. See
 
 `claude-copilot-once` / `codex-copilot-once` (and the identical names without
 `-once`) auto-start the local proxy and inject single-session CLI settings.
+Claude chooses from the live catalog at each launch unless overridden or pinned.
+Outside a pinned project, `copilot-model --auto` clears the global pin; inside
+one it only refreshes the project's snapshot. `copilot-model --why` previews.
 `--specstory-mode run|exit|off` defaults to live recording; `exit` exports saved
 history after the agent exits and retries pending sync next launch. Wrapper
 flags precede agent arguments. Claude merges the effective user `--settings`
@@ -268,11 +279,9 @@ Helpers worth knowing: `chezmoi-cd` (jump to source), `run-for` (time-box a comm
 `bindings` (above). App control: `applaunch`/`appquit`/`apprestart`/… (cross-platform).
 System audio (cross-platform, built-in): `sysvol`/`sysmute` (+ `sysplay`/`sysnow` with `installMediaControl`); remote mute via `fleet exec --login -- sysmute on`.
 
-## just recipes (run from the source dir)
+## just recipes
 
-```bash
-cd "$(chezmoi source-path)" && just --list
-```
+Run `just --list` from the chosen checkout.
 
 Categories: `chezmoi-*`, `ansible-*`, `upgrade-*` (brew/mise/uv/npm/cargo/…),
 `fleet`/`fleet-*`, `gen-prompts` (regenerate prompt scaffolding), `check`/`lint`,
@@ -280,7 +289,7 @@ Categories: `chezmoi-*`, `ansible-*`, `upgrade-*` (brew/mise/uv/npm/cargo/…),
 
 ## Editing rules (don't skip)
 
-Before changing anything under the repo, read `CLAUDE.md` Hard invariants and the
+Before editing, read the chosen checkout’s `CLAUDE.md` Hard invariants and the
 "Cross-file maintenance rules" table — many surfaces have mandatory mirror updates
 in the same commit (docs, completions, tool-managers index, this very skill, …).
 
