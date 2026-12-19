@@ -2186,6 +2186,31 @@ tier_rank() {
   done
 }
 
+@test "versioned Astra uses the live prompt ceiling for Claude and Codex, including fast variants" {
+  local shell catalog model
+  catalog="$(jq -nc '{data: (["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.3-astra-fast",
+    "gpt-6.3-sol", "gpt-6.3-astra-preview", "gpt-6x3-astra"] | map({
+      id: ., capabilities: {limits: {max_context_window_tokens: 1050000, max_prompt_tokens: 1050000, max_output_tokens: 128000}}
+    }))}')"
+  for shell in bash zsh; do
+    command -v "$shell" >/dev/null 2>&1 || continue
+    run "$shell" -c '. "$1"; _copilot_claude_compact_window "gpt-6.3-astra[1m]" "$2"' _ "$SHELL_LIB" "$catalog"
+    [ "$status" -eq 0 ]
+    [ "$output" = 735000 ]
+    run "$shell" -c '. "$1"; _copilot_compact_budget gpt-6.2-astra "$2"' _ "$SHELL_LIB" "$catalog"
+    [ "$status" -eq 0 ]
+    [ "$output" = 735000 ]
+    run env COPILOT_ASTRA_COMPACT_RATIO=0.5 "$shell" -c '. "$1"; _copilot_compact_budget "gpt-6.3-astra-fast[1m]" "$2"' _ "$SHELL_LIB" "$catalog"
+    [ "$status" -eq 0 ]
+    [ "$output" = 525000 ]
+    for model in gpt-6.3-sol gpt-6.3-astra-preview gpt-6x3-astra; do
+      run "$shell" -c '. "$1"; _copilot_compact_budget "$3" "$2"' _ "$SHELL_LIB" "$catalog" "$model"
+      [ "$status" -eq 0 ]
+      [ "$output" = 1050000 ]
+    done
+  done
+}
+
 @test "Claude explicit compact capacity wins over ratio and existing safe pins remain valid" {
   local catalog
   catalog="$(auto_regression_catalog)"
@@ -2450,6 +2475,7 @@ auto_command() {
     run auto_command "$shell" claude-copilot-once --no-specstory
     [ "$status" -eq 0 ]
     [[ "$output" == *'gpt-6.3-astra[1m]'* ]]
+    jq -e '.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW == "610400"' <<< "${lines[1]}"
     [ ! -e "$AUTO_ROOT/state/copilot-proxy/model" ]
     run auto_command "$shell" copilot-model gpt-6.3-astra
     [ "$status" -eq 0 ]

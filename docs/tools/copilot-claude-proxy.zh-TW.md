@@ -570,9 +570,10 @@ copilot-here on             # 黏著本專案，或改用 claude-copilot-once
 缺少 prompt 欄位時才做減法。`[1m]` 仍只給 Claude Code 作為顯示／context 提示，raw API
 ID 不帶此後綴。Sol／Luna **不套用** Astra 的 70% 實驗設定。
 
-Astra 與其 `-fast` sibling 使用
-`floor(live prompt ceiling × COPILOT_ASTRA_COMPACT_RATIO)`，預設 `0.70`，因此
-1,050,000 變成 735,000。比例須滿足 `0 < ratio <= 1`；`1` 恢復完整 prompt budget。
+`gpt-6-astra`、帶小版本號的型號（例如 `gpt-6.3-astra[1m]`）及各自的 `-fast` 版本都套用同一規則。
+啟動器先計算 `floor(live prompt ceiling × COPILOT_ASTRA_COMPACT_RATIO)`，
+再套用 Claude 的 1,000,000-token 上限。以預設比例 `0.70` 計算，輸入上限為 1,050,000 時，
+壓縮視窗為 735,000。比例須滿足 `0 < ratio <= 1`，設為 `1` 可恢復完整 prompt budget。
 Claude 保留 100,000-token 下限，Codex 的結果須為正數。這是減少大型 compact 上傳的
 保守設定，尚不能宣稱修復遠端 body-read 408。有效的明確
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 與 `-c model_auto_compact_token_limit=...`
