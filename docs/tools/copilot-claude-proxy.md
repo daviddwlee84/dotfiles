@@ -798,10 +798,12 @@ context minus maximum output. Subtract maximum output only when the prompt field
 is absent. `[1m]` remains a Claude Code display/context hint; raw API IDs have no
 suffix. Sol/Luna do **not** inherit Astra's 70% experiment.
 
-Astra and its `-fast` sibling use
-`floor(live prompt ceiling × COPILOT_ASTRA_COMPACT_RATIO)`, default `0.70`:
-1,050,000 becomes 735,000. The ratio must satisfy `0 < ratio <= 1`; `1` restores
-the full prompt budget. Claude's 100,000-token minimum remains enforced; Codex
+The launcher applies the same rule to `gpt-6-astra`, versioned models such as
+`gpt-6.3-astra[1m]`, and their `-fast` variants. It calculates
+`floor(live prompt ceiling × COPILOT_ASTRA_COMPACT_RATIO)` before applying
+Claude's 1,000,000-token cap. With the default ratio of `0.70`, a prompt ceiling
+of 1,050,000 gives a budget of 735,000. The ratio must satisfy `0 < ratio <= 1`.
+Set it to `1` for the full prompt budget. Claude enforces a 100,000-token minimum. Codex
 requires a positive budget. This reduces large compact uploads but is not a
 proven fix for remote body-read 408s. Valid explicit
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `-c model_auto_compact_token_limit=...`

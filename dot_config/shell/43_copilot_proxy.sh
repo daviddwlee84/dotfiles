@@ -3246,16 +3246,15 @@ _copilot_prompt_ceiling() {
 _copilot_compact_budget() {
   local model="$1" catalog="$2" minimum="${3:-1}" ceiling ratio value
   ceiling="$(_copilot_prompt_ceiling "$model" "$catalog")" || return $?
-  case "$(_copilot_strip_context_hint "$model")" in
-    gpt-6-astra|gpt-6-astra-fast)
-      ratio="${COPILOT_ASTRA_COMPACT_RATIO:-0.70}"
-      if ! printf '%s' "$ratio" | jq -e 'type == "number" and . > 0 and . <= 1' >/dev/null 2>&1; then
-        printf '%s\n' 'copilot-proxy: COPILOT_ASTRA_COMPACT_RATIO must be a number greater than 0 and at most 1.' >&2
-        return 4
-      fi
-      value="$(jq -nr --argjson ceiling "$ceiling" --argjson ratio "$ratio" '$ceiling * $ratio | floor')" ;;
-    *) value="$ceiling" ;;
-  esac
+  value="$ceiling"
+  if _copilot_strip_context_hint "$model" | command grep -Eq '^gpt-[0-9]+(\.[0-9]+)*-astra(-fast)?$'; then
+    ratio="${COPILOT_ASTRA_COMPACT_RATIO:-0.70}"
+    if ! printf '%s' "$ratio" | jq -e 'type == "number" and . > 0 and . <= 1' >/dev/null 2>&1; then
+      printf '%s\n' 'copilot-proxy: COPILOT_ASTRA_COMPACT_RATIO must be a number greater than 0 and at most 1.' >&2
+      return 4
+    fi
+    value="$(jq -nr --argjson ceiling "$ceiling" --argjson ratio "$ratio" '$ceiling * $ratio | floor')"
+  fi
   if [ "$value" -lt "$minimum" ]; then
     printf '%s\n' "copilot-proxy: compact budget $value is below the client's $minimum-token minimum." >&2
     return 3
