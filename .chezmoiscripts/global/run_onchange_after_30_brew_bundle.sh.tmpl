@@ -11,9 +11,10 @@
 # installBrewApps: {{ $installBrewApps }}
 # installAiDesktopApps: {{ $installAiDesktopApps }}
 # installGamingApps: {{ $installGamingApps }}
+# installCodingAgents: {{ dig "installCodingAgents" false . }}
 # installMole: {{ $installMole }}
 
-{{ if and (not $installBrewApps) (or (ne .chezmoi.os "darwin") (and (not $installAiDesktopApps) (not $installGamingApps) (not $installMole))) -}}
+{{ if and (not $installBrewApps) (or (ne .chezmoi.os "darwin") (and (or (ne .profile "macos") (not (dig "installCodingAgents" false .))) (and (not $installAiDesktopApps) (not $installGamingApps) (not $installMole)))) -}}
 # Brew app installation is disabled for this profile
 # To enable, run: chezmoi init --force
 exit 0

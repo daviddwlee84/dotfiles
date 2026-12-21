@@ -3,6 +3,11 @@
 # Installs various AI coding assistants and companion tools
 # All installations include idempotency checks to avoid slow reinstalls
 
+- name: Install Orca for Linux coding agents
+  ansible.builtin.import_tasks: orca.yml
+  when: ansible_facts['system'] == 'Linux'
+  tags: [orca]
+
 # === Notification Tools (from claude_deps) ===
 
 # macOS - terminal-notifier

@@ -1121,6 +1121,16 @@ mac = "brew"
 linux = "GitHub release"
 
 [[tool]]
+id = "orca"
+bins = ["orca-ide", "orca"]
+category = "AI / Coding Agents"
+desc = "Orca Desktop or headless Orca Server"
+role = "coding_agents"
+docs = "docs/tools/orca.md"
+mac = "stablyai/orca/orca cask"
+linux = "Verified .deb on Ubuntu desktop or user-local server tarball"
+
+[[tool]]
 id = "herdr"
 category = "Sessions & Multiplexing"
 desc = "Terminal multiplexer for coding agents"

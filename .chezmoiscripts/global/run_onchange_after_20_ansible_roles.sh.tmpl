@@ -20,6 +20,7 @@
 # browser tools helper: {{ include "dot_ansible/roles/devtools/files/browser_tools.py" | sha256sum }}
 # docker: {{ include "dot_ansible/roles/docker/tasks/main.yml" | sha256sum }}
 # nerdfonts: {{ include "dot_ansible/roles/nerdfonts/tasks/main.yml" | sha256sum }}
+# Orca: {{ include "dot_ansible/roles/coding_agents/tasks/orca.yml" | sha256sum }}
 # coding_agents tasks: {{ include "dot_ansible/roles/coding_agents/tasks/main.yml" | sha256sum }}
 # coding_agents Tasks suite: {{ include "dot_ansible/roles/coding_agents/tasks/tasks.yml" | sha256sum }}
 # coding_agents Tasks config: {{ include "dot_ansible/roles/coding_agents/tasks/tasks-config.yml" | sha256sum }}
@@ -367,6 +368,7 @@ else
 fi
 {{ end -}}
 {{ if .installCodingAgents -}}
+EXTRA_VARS="$EXTRA_VARS coding_agents_orca_desktop={{ eq .profile "ubuntu_desktop" }}"
 # Agent completion feedback (coding_agents): none | notify | peon | both.
 # Only gates HOOK WIRING — the peon-ping binary installs on any desktop box
 # with coding agents so `peon preview` etc. are always available to try.
