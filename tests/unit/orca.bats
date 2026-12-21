@@ -8,6 +8,8 @@ setup() {
   local section
   section="$(sed '/^{{ if .installBrewApps/,$d' "$template")"
   [[ "$section" == *'installCodingAgents'* ]]
+  [[ "$section" == *'(eq (dig "profile" "" .) "macos")'* ]]
+  grep -Fq '# installCodingAgents:' .chezmoiscripts/global/*30_brew_bundle*
   [[ "$section" == *'cask "stablyai/orca/orca"'* ]]
   [[ "$section" == *'stat "/Applications/Orca.app"'* ]]
   grep -Fq '(not (dig "installCodingAgents" false .))' .chezmoiscripts/global/*30_brew_bundle*

@@ -4,7 +4,7 @@
 # This file is managed by chezmoi. Edit the source:
 #   chezmoi edit ~/.config/homebrew/Brewfile.darwin
 
-{{ if and (eq .chezmoi.os "darwin") (dig "installCodingAgents" false .) -}}
+{{ if and (eq .chezmoi.os "darwin") (eq (dig "profile" "" .) "macos") (dig "installCodingAgents" false .) -}}
 {{ if not (or (stat "/Applications/Orca.app") (stat (joinPath .chezmoi.homeDir "Applications/Orca.app"))) -}}
 tap "stablyai/orca"
 cask "stablyai/orca/orca"
