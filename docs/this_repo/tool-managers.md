@@ -1241,6 +1241,7 @@ list.
 | **opencode-desktop** | brew cask | n/a | Brewfile.darwin |
 | **opentofu** (`tofu`) | brew formula | Cloudsmith apt repo → GitHub release | iac_tools |
 | **OrbStack** | brew cask | n/a | docker |
+| **orca** | stablyai/orca/orca cask | Verified .deb on Ubuntu desktop or user-local server tarball | coding_agents |
 | **pandoc** | brew | apt | devtools |
 | **peon-ping** (`peon`) | brew tap `PeonPing/tap` (needs `brew trust`, Homebrew 6 gate) | `install.sh --openpeon --no-rc` | coding_agents — agent completion sounds; **never run `peon-ping-setup`** (hooks are declared in `dot_claude/modify_settings.json.tmpl`). Gated by the `agentSounds` prompt. See [agent-sounds.md](../tools/agent-sounds.md) |
 | **pi** | `mise exec -- npm install -g --ignore-scripts --prefix ~/.local @earendil-works/pi-coding-agent` | same | coding_agents |

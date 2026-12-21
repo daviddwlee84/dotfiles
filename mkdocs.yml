@@ -290,6 +290,7 @@ nav:
           - Keybindings: tools/tmux/keybindings.md
           - Themes: tools/tmux/themes.md
           - Vim integration: tools/tmux/vim.md
+      - Orca: tools/orca.md
       - herdr (tmux alternative, trial): tools/herdr.md
       - Browser tools for agents: tools/browser-tools.md
       - Shell & terminal:

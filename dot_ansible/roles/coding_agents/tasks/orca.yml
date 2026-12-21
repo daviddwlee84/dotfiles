@@ -1,0 +1,91 @@
+---
+- name: Check glibc for Orca
+  ansible.builtin.command: getconf GNU_LIBC_VERSION
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  register: orca_libc
+
+- name: Select Orca package
+  ansible.builtin.set_fact:
+    orca_arch: "{{ {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}.get(target_architecture, '') }}"
+    orca_desktop: >-
+      {{ coding_agents_orca_desktop | default(false) | bool
+         and ansible_facts['os_family'] == 'Debian'
+         and 'microsoft' not in ansible_facts['kernel'] | lower
+         and not (gui_apps_linux_no_root | default(false) | bool) }}
+
+- name: Check for an existing Orca CLI
+  ansible.builtin.shell: command -v orca-ide || test -e "$HOME/.local/bin/orca-ide" || test -L "$HOME/.local/bin/orca-ide"
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  register: orca_cli
+
+- name: Install missing Orca without starting it
+  when:
+    - orca_cli.rc != 0
+    - orca_arch != ''
+    - orca_libc.stdout | default('') is match('^glibc [0-9]+[.][0-9]+')
+    - orca_libc.stdout.split()[-1] is version('2.28', '>=')
+    - not ansible_check_mode
+  vars:
+    orca_version: "1.4.316"
+    orca_debs:
+      amd64: b3310faab4575b7ac614e988975d6dd43f7a8d10a6ddec97e79df89ec73576f4
+      arm64: 2f6f842916c598069c8fdb45b8e34895d6d21edbe9d43a27820362479ee09aa1
+    orca_servers:
+      amd64: f78927d4d2a484f7747e6ccf1ddae3c682527e6c8d2ce56a5156a6b52eba9d19
+      arm64: 49c41e645df3fe0739edb4d42ff09af5e144aa768ebffc445c1cbb4fb956861a
+    orca_server_arch: "{{ 'x64' if orca_arch == 'amd64' else 'arm64' }}"
+    orca_asset: "{{ ('orca-ide_' ~ orca_version ~ '_' ~ orca_arch ~ '.deb') if orca_desktop else ('orca-server-linux-' ~ orca_server_arch ~ '.tar.gz') }}"
+    orca_root: "{{ ansible_facts['env']['HOME'] }}/.local/opt/orca-server-{{ orca_version }}"
+  block:
+    - name: Create a private download directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: orca_tmp
+    - name: Download verified Orca release
+      ansible.builtin.get_url:
+        url: "https://github.com/stablyai/orca/releases/download/v{{ orca_version }}/{{ orca_asset }}"
+        dest: "{{ orca_tmp.path }}/{{ orca_asset }}"
+        checksum: "sha256:{{ (orca_debs if orca_desktop else orca_servers)[orca_arch] }}"
+        mode: "0600"
+    - name: Install Orca Desktop
+      when: orca_desktop
+      become: true
+      tags: [sudo]
+      ansible.builtin.apt:
+        deb: "{{ orca_tmp.path }}/{{ orca_asset }}"
+        state: present
+    - name: Install the per-user server
+      when: not orca_desktop
+      block:
+        - name: Prepare Orca directories
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+          loop:
+            - "{{ orca_root }}"
+            - "{{ ansible_facts['env']['HOME'] }}/.local/bin"
+        - name: Unpack the server
+          ansible.builtin.unarchive:
+            src: "{{ orca_tmp.path }}/{{ orca_asset }}"
+            dest: "{{ orca_root }}"
+            remote_src: true
+            extra_opts: [--strip-components=1]
+        - name: Link orca-ide without shadowing GNOME Orca
+          ansible.builtin.file:
+            src: "{{ orca_root }}/bin/orca-ide"
+            dest: "{{ ansible_facts['env']['HOME'] }}/.local/bin/orca-ide"
+            state: link
+  rescue:
+    - name: Report optional Orca failure
+      ansible.builtin.debug:
+        msg: "Orca installation failed at {{ ansible_failed_task.name }}. Retry the coding_agents role after checking the release and host."
+  always:
+    - name: Remove the download directory
+      when: orca_tmp.path is defined
+      ansible.builtin.file:
+        path: "{{ orca_tmp.path }}"
+        state: absent
